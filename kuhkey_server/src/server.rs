@@ -234,15 +234,16 @@ async fn db_delete_user(
 /// POST /api/v1/delete_vault
 async fn db_delete_vault(
     State(state): State<AppState>,
-    Json((username, vaultname)): Json<(String, String)>,
+    Json((username, vault_id)): Json<(String, String)>,
 ) -> Result<StatusCode, StatusCode> {
     let user_id = db_get_user_id(State(state), &username)
         .await
         .map_err(|_| StatusCode::NOT_FOUND)?;
 
+    let vault_name = format!("{vault_id}.{FILE_EXTENSION}");
     let vault_path = PathBuf::from(BASE_VAULT_PATH)
         .join(&user_id)
-        .join(&vaultname);
+        .join(&vault_name);
 
     if !vault_path.exists() {
         return Err(StatusCode::NOT_FOUND);

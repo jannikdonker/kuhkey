@@ -91,6 +91,7 @@ impl KuhKeyClient {
         let vault_id = vault_id.into();
 
         string_has_illegal_chars(&user_name)?;
+        string_has_illegal_chars(&vault_id)?;
 
         let user_vault: Vec<u8> = self
             .client
@@ -168,21 +169,21 @@ impl KuhKeyClient {
         Ok(())
     }
 
-    /// Delete a vault from a user
+    /// Delete a vault from a user by passing the vault id
     pub async fn delete_vault(
         &self,
         user_name: impl Into<String>,
-        vault_name: impl Into<String>,
+        vault_id: impl Into<String>,
     ) -> anyhow::Result<()> {
         let user_name = user_name.into();
-        let vault_name = vault_name.into();
+        let vault_id = vault_id.into();
 
         string_has_illegal_chars(&user_name)?;
-        string_has_illegal_chars(&vault_name)?;
+        string_has_illegal_chars(&vault_id)?;
 
         self.client
             .post(format!("{BASE_URL}/delete_vault"))
-            .json(&(&user_name, &vault_name))
+            .json(&(&user_name, &vault_id))
             .send()
             .await?
             .error_for_status()?;
