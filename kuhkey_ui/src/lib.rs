@@ -1,4 +1,6 @@
 mod components;
+mod images;
+pub mod shared;
 
 use components::home::Home;
 use components::login::Login;
