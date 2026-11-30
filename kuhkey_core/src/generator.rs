@@ -81,7 +81,7 @@ impl Default for UsernameOptions {
     }
 }
 
-fn generate_random_seed() -> Result<[u8; 32]> {
+pub fn generate_random_seed() -> Result<[u8; 32]> {
     let mut buf = [0u8; 32];
     getrandom::fill(&mut buf)?;
     Ok(buf)
@@ -197,7 +197,7 @@ pub fn generate_username(opts: &UsernameOptions) -> Result<String> {
 
     let mut budget = opts.max_length;
     if opts.numbers {
-        budget = budget.saturating_sub(opts.numbers_len); // if negative (cant do this in usize) it will be 0 instead of underflowing 
+        budget = budget.saturating_sub(opts.numbers_len); // if negative (cant do this in usize) it will be 0 instead of underflowing
     }
 
     // how long one word should be max
