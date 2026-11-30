@@ -33,7 +33,7 @@ fn mock_entries() -> Vec<Entry> {
     ]
 }
 
-fn copy_to_clipboard(text: &str) {
+fn copy_to_clipboard(_text: &str) {
     //TODO;
 }
 

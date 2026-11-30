@@ -3,7 +3,8 @@ use argon2::{
     Algorithm::{self},
     Argon2, Params, Version,
 };
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::path::{Path, PathBuf};
+use web_time::{Duration, SystemTime, UNIX_EPOCH};
 
 use chacha20poly1305::{
     KeyInit, XChaCha20Poly1305, XNonce,
@@ -12,9 +13,12 @@ use chacha20poly1305::{
 use uuid::Uuid;
 use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
+use ::dirs::data_dir;
+
+pub mod auth;
 pub mod generator;
 
-pub const APP_ID: &str = "de.edah.kuhkey";
+pub const APP_ID: &str = "de.kuhkey";
 
 const MAGIC_BYTES: [u8; 4] = *b"KUHV";
 const VAULT_VERSION: u32 = 1;
@@ -22,9 +26,9 @@ const NONCE_LEN: usize = 24; // 24 for XChaCha20 (12 for AES-GCM)
 const SALT_LEN: usize = 16; // 16 for Argon2
 const KEY_LEN: usize = 32;
 
-/// MAGIC_BYTES + VERSION + UUID + NONCE + SALT + KdFParams + name length (u8).
+/// MAGIC_BYTES + VERSION + UUID + NONCE + SALT + KdFParams + Timestamps + name length (u8).
 /// The variable-length vault name follows directly after.
-pub const HEADER_FIXED_LEN: usize = 4 + 4 + 16 + NONCE_LEN + SALT_LEN + 12 + 1;
+const HEADER_FIXED_LEN: usize = 4 + 4 + 16 + NONCE_LEN + SALT_LEN + 12 + 3 * 8 + 1;
 
 /// The name length is stored as a u8
 const MAX_VAULT_NAME_LEN: usize = u8::MAX as usize;
@@ -36,6 +40,7 @@ const MAX_T_COST: u32 = 64;
 /// Refuse to run Argon2 with more than 16 lanes
 const MAX_P_COST: u32 = 16;
 
+/// A single credential entry stored in a vault, zeroized on drop.
 #[derive(Clone, PartialEq, Zeroize, ZeroizeOnDrop)]
 pub struct Entry {
     #[zeroize(skip)] // id doesnt need to be zeroized
@@ -51,6 +56,7 @@ pub struct Entry {
 }
 
 impl Entry {
+    /// Creates a new entry with a generated UUID, current timestamps for `created` and `modified`, and `last_used` set to the Unix epoch.
     pub fn new(name: &str, password: &str, username: &str, url: &str, notes: &str) -> Self {
         let timestamp = current_timestamp_secs();
         Entry {
@@ -66,72 +72,87 @@ impl Entry {
         }
     }
 
+    /// Returns the entry's unique identifier.
     pub fn get_id(&self) -> &Uuid {
         &self.id
     }
 
+    /// Returns the creation timestamp as a `SystemTime`.
     pub fn get_created(&self) -> SystemTime {
         systemtime_from_timestamp(self.created)
     }
 
+    /// Returns the last modification timestamp as a `SystemTime`.
     pub fn get_modified(&self) -> SystemTime {
         systemtime_from_timestamp(self.modified)
     }
 
+    /// Returns the last-used timestamp as a `SystemTime`.
     pub fn get_last_used(&self) -> SystemTime {
         systemtime_from_timestamp(self.last_used)
     }
 
+    /// Returns the entry's name.
     pub fn get_name(&self) -> &str {
         &self.name
     }
 
+    /// Returns the entry's password.
     pub fn get_password(&self) -> &str {
         &self.password
     }
 
+    /// Returns the entry's username.
     pub fn get_username(&self) -> &str {
         &self.username
     }
 
+    /// Returns the entry's URL.
     pub fn get_url(&self) -> &str {
         &self.url
     }
 
+    /// Returns the entry's notes.
     pub fn get_notes(&self) -> &str {
         &self.notes
     }
 
+    /// Replaces the entry's name, zeroizing the old value and updating `modified`.
     pub fn set_name(&mut self, new_name: &str) {
         self.name.zeroize();
         self.name.push_str(new_name);
         self.modified = current_timestamp_secs();
     }
 
+    /// Replaces the entry's password, zeroizing the old value and updating `modified`.
     pub fn set_password(&mut self, new_password: &str) {
         self.password.zeroize();
         self.password.push_str(new_password);
         self.modified = current_timestamp_secs();
     }
 
+    /// Replaces the entry's username, zeroizing the old value and updating `modified`.
     pub fn set_username(&mut self, new_username: &str) {
         self.username.zeroize();
         self.username.push_str(new_username);
         self.modified = current_timestamp_secs();
     }
 
+    /// Replaces the entry's URL, zeroizing the old value and updating `modified`.
     pub fn set_url(&mut self, new_url: &str) {
         self.url.zeroize();
         self.url.push_str(new_url);
         self.modified = current_timestamp_secs();
     }
 
+    /// Replaces the entry's notes, zeroizing the old value and updating `modified`.
     pub fn set_notes(&mut self, new_notes: &str) {
         self.notes.zeroize();
         self.notes.push_str(new_notes);
         self.modified = current_timestamp_secs();
     }
 
+    /// Updates the `last_used` timestamp to the current time.
     pub fn set_last_used(&mut self) {
         self.last_used = current_timestamp_secs();
     }
@@ -278,17 +299,20 @@ impl KdfParams {
     }
 }
 
-// Bytes: 4 + 4 + 16 + 24 + 16 + 12 + 1 = 77, followed by 0..=255 bytes of name
+// Bytes: 4 + 4 + 16 + 24 + 16 + 12 + 1 + 3 * 8 = 101, followed by 0..=255 bytes of name
 // The header is stored in plaintext (but authenticated), so the name is readable without the password.
 #[derive(Clone)]
-struct VaultHeader {
+pub struct VaultHeader {
     magic: [u8; 4],
     version: u32,
     id: Uuid,
     nonce: [u8; NONCE_LEN],
     salt: [u8; SALT_LEN],
     kdf_params: KdfParams, // 12 bytes (3 * u32)
-    name: String,          // u8 length prefix + utf-8 bytes
+    created: u64,
+    modified: u64,
+    last_used: u64,
+    name: String, // u8 length prefix + utf-8 bytes
 }
 
 impl VaultHeader {
@@ -309,8 +333,59 @@ impl VaultHeader {
             nonce,
             salt,
             kdf_params,
+            created: current_timestamp_secs(),
+            modified: current_timestamp_secs(),
+            last_used: 0,
             name: name.to_owned(),
         })
+    }
+
+    /// Return the vaults Uuid.
+    pub fn get_id(&self) -> &Uuid {
+        &self.id
+    }
+
+    /// Return the vaults version.
+    pub fn get_version(&self) -> u32 {
+        self.version
+    }
+
+    /// Return the vaults name.
+    pub fn get_name(&self) -> &str {
+        &self.name
+    }
+
+    /// Return the vault created timestamp.
+    pub fn get_created(&self) -> SystemTime {
+        systemtime_from_timestamp(self.created)
+    }
+
+    /// Return the vault modified timestamp.
+    pub fn get_modified(&self) -> SystemTime {
+        systemtime_from_timestamp(self.modified)
+    }
+
+    /// Return the vault last_used timestamp.
+    pub fn get_last_used(&self) -> SystemTime {
+        systemtime_from_timestamp(self.last_used)
+    }
+
+    /// Set the vault name. (Max length is 255 chars)
+    pub fn set_name(&mut self, name: &str) -> Result<()> {
+        if name.len() > MAX_VAULT_NAME_LEN {
+            bail!("vault name too long")
+        }
+
+        self.modified = current_timestamp_secs();
+        self.name = name.to_string();
+
+        Ok(())
+    }
+
+    /// Set the vaults version.
+    pub fn set_version(&mut self, version: u32) {
+        self.modified = current_timestamp_secs();
+        self.version = version;
     }
 
     fn to_bytes(&self) -> Vec<u8> {
@@ -324,6 +399,9 @@ impl VaultHeader {
         bytes.extend_from_slice(&self.nonce);
         bytes.extend_from_slice(&self.salt);
         bytes.extend_from_slice(&self.kdf_params.to_bytes());
+        bytes.extend_from_slice(&self.created.to_le_bytes());
+        bytes.extend_from_slice(&self.modified.to_le_bytes());
+        bytes.extend_from_slice(&self.last_used.to_le_bytes());
         bytes.push(name_len);
         bytes.extend_from_slice(self.name.as_bytes());
         bytes
@@ -342,6 +420,9 @@ impl VaultHeader {
         let (nonce, fixed) = fixed.split_first_chunk::<NONCE_LEN>().unwrap();
         let (salt, fixed) = fixed.split_first_chunk::<SALT_LEN>().unwrap();
         let (kdf, fixed) = fixed.split_first_chunk::<12>().unwrap();
+        let (created, fixed) = fixed.split_first_chunk::<8>().unwrap();
+        let (modified, fixed) = fixed.split_first_chunk::<8>().unwrap();
+        let (last_used, fixed) = fixed.split_first_chunk::<8>().unwrap();
         let (name_len, _) = fixed.split_first_chunk::<1>().unwrap();
 
         if *magic != MAGIC_BYTES {
@@ -377,32 +458,50 @@ impl VaultHeader {
             nonce: *nonce,
             salt: *salt,
             kdf_params,
+            created: u64::from_le_bytes(*created),
+            modified: u64::from_le_bytes(*modified),
+            last_used: u64::from_le_bytes(*last_used),
             name,
         };
         Ok((header, payload))
     }
 }
 
+/// An encrypted vault containing a plaintext header and an authenticated ciphertext payload.
 pub struct VaultLocked {
     header: VaultHeader,
     payload: Vec<u8>,
 }
 
 impl VaultLocked {
+    /// Returns the vault's name.
     pub fn get_name(&self) -> &str {
         &self.header.name
     }
 
+    /// Returns the vault's unique identifier.
     pub fn get_id(&self) -> &Uuid {
         &self.header.id
     }
 
+    /// Return a reference to the vault header.
+    pub fn get_header(&self) -> &VaultHeader {
+        &self.header
+    }
+
+    /// Return a mutable reference to the vault header.
+    pub fn get_header_mut(&mut self) -> &mut VaultHeader {
+        &mut self.header
+    }
+
+    /// Serializes the locked vault (header followed by encrypted payload) into bytes.
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut bytes = self.header.to_bytes();
         bytes.extend_from_slice(&self.payload);
         bytes
     }
 
+    /// Parses a locked vault from its serialized byte representation.
     pub fn from_bytes(b: &[u8]) -> Result<Self> {
         let (header, payload) = VaultHeader::from_bytes(b)?;
 
@@ -411,14 +510,84 @@ impl VaultLocked {
             payload: payload.to_vec(),
         })
     }
+
+    /// Writes the locked vault to `path`, or to `<data_dir>/<APP_ID>/<id>.barn` if `path` is `None`, via a temporary file, returning the written path.
+    pub fn write_to_disk(&self, path: Option<&Path>) -> Result<PathBuf> {
+        let path = match path {
+            Some(p) => p.to_path_buf(),
+            None => data_dir()
+                .context("could not find data directory")?
+                .join(APP_ID)
+                .join(format!("{}.barn", self.header.id)),
+        };
+        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            std::fs::create_dir_all(parent)?;
+        }
+
+        let tmp_path = path.with_added_extension("tmp");
+
+        std::fs::write(&tmp_path, self.to_bytes())?;
+        std::fs::rename(&tmp_path, &path)?;
+        Ok(path)
+    }
+
+    /// Reads a locked vault from `path`.
+    pub fn read_from_disk(path: &Path) -> Result<Self> {
+        let bytes = std::fs::read(path)?;
+        Self::from_bytes(&bytes)
+    }
+
+    /// Decrypts a locked vault. Fails on a wrong password or a modified vault.
+    pub fn unlock(&self, password: &str) -> Result<VaultUnlocked> {
+        let header = &self.header;
+        let key = derive_key(password.as_bytes(), &header.salt, header.kdf_params)?;
+        let cipher = XChaCha20Poly1305::new_from_slice(&key[..])?;
+        drop(key); // explicit drop
+
+        let header_bytes = header.to_bytes();
+        let plaintext = Zeroizing::new(
+            cipher
+                .decrypt(
+                    &XNonce::from(header.nonce),
+                    Payload {
+                        msg: &self.payload,
+                        aad: &header_bytes,
+                    },
+                )
+                .context("wrong password or corrupted vault")?,
+        );
+
+        // Read back the u32 length-prefixed entries written by lock_vault
+        let mut entries = Vec::new();
+        let mut rest = &plaintext[..];
+        while !rest.is_empty() {
+            let Some((len, after_len)) = rest.split_first_chunk::<4>() else {
+                bail!("vault too short for entry length");
+            };
+            let len = u32::from_le_bytes(*len) as usize;
+            let Some((entry, after_entry)) = after_len.split_at_checked(len) else {
+                bail!("entry length exceeds vault size");
+            };
+            entries.push(Entry::from_bytes(entry)?);
+            rest = after_entry;
+        }
+
+        Ok(VaultUnlocked {
+            header: header.clone(),
+            entries,
+        })
+    }
 }
 
+/// A decrypted vault holding its header and plaintext entries in memory.
 pub struct VaultUnlocked {
     header: VaultHeader,
     entries: Vec<Entry>,
 }
 
 impl VaultUnlocked {
+    /// Creates a new empty unlocked vault with the given name and default KDF parameters.
+    /// Fails if `name` exceeds `MAX_VAULT_NAME_LEN` bytes.
     pub fn new(name: &str) -> Result<Self> {
         Ok(Self {
             header: VaultHeader::new(name, KdfParams::default())?,
@@ -426,14 +595,27 @@ impl VaultUnlocked {
         })
     }
 
+    /// Returns the vault's name.
     pub fn get_name(&self) -> &str {
         &self.header.name
     }
 
+    /// Returns the vault's unique identifier.
     pub fn get_id(&self) -> &Uuid {
         &self.header.id
     }
 
+    /// Return the vault header.
+    pub fn get_header(&self) -> &VaultHeader {
+        &self.header
+    }
+
+    /// Return a mutable reference to the vault header.
+    pub fn get_header_mut(&mut self) -> &mut VaultHeader {
+        &mut self.header
+    }
+
+    /// Updates the vault's name. Fails if `new_name` exceeds `MAX_VAULT_NAME_LEN` bytes.
     pub fn set_name(&mut self, new_name: &str) -> Result<()> {
         if new_name.len() > MAX_VAULT_NAME_LEN {
             bail!("vault name to long")
@@ -441,6 +623,70 @@ impl VaultUnlocked {
         self.header.name.clear();
         self.header.name.push_str(new_name);
         Ok(())
+    }
+
+    /// Return all entries of a vault as a slice.
+    pub fn get_entries(&self) -> &[Entry] {
+        &self.entries
+    }
+
+    /// Return an entry ref based on its Uuid.
+    pub fn get_entry(&self, id: &Uuid) -> Option<&Entry> {
+        self.entries.iter().find(|e| e.get_id() == id)
+    }
+
+    /// Return an entry mutable ref based on its Uuid.
+    pub fn get_entry_mut(&mut self, id: &Uuid) -> Option<&mut Entry> {
+        self.entries.iter_mut().find(|e| e.get_id() == id)
+    }
+
+    /// Add an entry to the unlocked vault.
+    pub fn add_entry(&mut self, entry: Entry) {
+        self.entries.push(entry);
+    }
+
+    /// Remove an entry from the unlocked vault.
+    /// Returns None if the entry is not in the vault.
+    pub fn remove_entry(&mut self, id: &Uuid) -> Option<Entry> {
+        let index = self.entries.iter().position(|e| e.get_id() == id)?;
+        Some(self.entries.remove(index))
+    }
+
+    /// Encrypts the entries into a new locked vault.
+    /// A fresh salt and nonce are generated on every call, so a nonce is never reused with the same key.
+    pub fn lock(&self, password: &str) -> Result<VaultLocked> {
+        // Keep id, name and kdf params of the vault, only salt and nonce are renewed
+        let mut header = self.header.clone();
+        getrandom::fill(&mut header.salt)?;
+        getrandom::fill(&mut header.nonce)?;
+
+        let key = derive_key(password.as_bytes(), &header.salt, header.kdf_params)?;
+        let cipher = XChaCha20Poly1305::new_from_slice(&key[..])?;
+        drop(key); // explicit drop
+
+        // Each entry is prefixed with its u32 length so unlock_vault can split them again.
+        // Capacity is reserved up front so no unzeroized copies are left behind by reallocations.
+        let entries = &self.entries;
+        let capacity = entries.iter().map(|e| 4 + e.get_byte_size()).sum();
+        let mut plaintext = Zeroizing::new(Vec::with_capacity(capacity));
+        for entry in entries {
+            let bytes = Zeroizing::new(entry.to_bytes());
+            let len: u32 = bytes.len().try_into()?;
+            plaintext.extend_from_slice(&len.to_le_bytes());
+            plaintext.extend_from_slice(&bytes);
+        }
+
+        // The header is authenticated as associated data, so tampering with it makes decryption fail
+        let header_bytes = header.to_bytes();
+        let payload = cipher.encrypt(
+            &XNonce::from(header.nonce),
+            Payload {
+                msg: &plaintext,
+                aad: &header_bytes,
+            },
+        )?;
+
+        Ok(VaultLocked { header, payload })
     }
 }
 
@@ -451,84 +697,6 @@ fn derive_key(password: &[u8], salt: &[u8], p: KdfParams) -> Result<Zeroizing<[u
     let mut key = Zeroizing::new([0u8; KEY_LEN]);
     argon2.hash_password_into(password, salt, &mut key[..])?;
     Ok(key)
-}
-
-/// Encrypts the entries into a new locked vault.
-/// A fresh salt and nonce are generated on every call, so a nonce is never reused with the same key.
-pub fn lock_vault(password: &[u8], vault_unlocked: &VaultUnlocked) -> Result<VaultLocked> {
-    // Keep id, name and kdf params of the vault, only salt and nonce are renewed
-    let mut header = vault_unlocked.header.clone();
-    getrandom::fill(&mut header.salt)?;
-    getrandom::fill(&mut header.nonce)?;
-
-    let key = derive_key(password, &header.salt, header.kdf_params)?;
-    let cipher = XChaCha20Poly1305::new_from_slice(&key[..])?;
-    drop(key); // explicit drop
-
-    // Each entry is prefixed with its u32 length so unlock_vault can split them again.
-    // Capacity is reserved up front so no unzeroized copies are left behind by reallocations.
-    let entries = &vault_unlocked.entries;
-    let capacity = entries.iter().map(|e| 4 + e.get_byte_size()).sum();
-    let mut plaintext = Zeroizing::new(Vec::with_capacity(capacity));
-    for entry in entries {
-        let bytes = Zeroizing::new(entry.to_bytes());
-        let len: u32 = bytes.len().try_into()?;
-        plaintext.extend_from_slice(&len.to_le_bytes());
-        plaintext.extend_from_slice(&bytes);
-    }
-
-    // The header is authenticated as associated data, so tampering with it makes decryption fail
-    let header_bytes = header.to_bytes();
-    let payload = cipher.encrypt(
-        &XNonce::from(header.nonce),
-        Payload {
-            msg: &plaintext,
-            aad: &header_bytes,
-        },
-    )?;
-
-    Ok(VaultLocked { header, payload })
-}
-
-/// Decrypts a locked vault. Fails on a wrong password or a modified vault.
-pub fn unlock_vault(password: &[u8], vault_locked: &VaultLocked) -> Result<VaultUnlocked> {
-    let header = &vault_locked.header;
-    let key = derive_key(password, &header.salt, header.kdf_params)?;
-    let cipher = XChaCha20Poly1305::new_from_slice(&key[..])?;
-    drop(key); // explicit drop
-
-    let header_bytes = header.to_bytes();
-    let plaintext = Zeroizing::new(
-        cipher
-            .decrypt(
-                &XNonce::from(header.nonce),
-                Payload {
-                    msg: &vault_locked.payload,
-                    aad: &header_bytes,
-                },
-            )
-            .context("wrong password or corrupted vault")?,
-    );
-
-    // Read back the u32 length-prefixed entries written by lock_vault
-    let mut entries = Vec::new();
-    let mut rest = &plaintext[..];
-    while !rest.is_empty() {
-        let Some((len, after_len)) = rest.split_first_chunk::<4>() else {
-            bail!("vault too short for entry length");
-        };
-        let len = u32::from_le_bytes(*len) as usize;
-        let Some((entry, after_entry)) = after_len.split_at_checked(len) else {
-            bail!("entry length exceeds vault size");
-        };
-        entries.push(Entry::from_bytes(entry)?);
-        rest = after_entry;
-    }
-
-    Ok(VaultUnlocked {
-        header: header.clone(),
-        entries,
-    })
 }
 
 #[cfg(test)]
@@ -561,6 +729,9 @@ mod tests {
                 t_cost: 5,
                 p_cost: 6,
             },
+            created: current_timestamp_secs(),
+            modified: current_timestamp_secs(),
+            last_used: 0,
             name: "Personal".to_owned(),
         }
     }
@@ -595,6 +766,74 @@ mod tests {
             (r.m_cost, r.t_cost, r.p_cost),
             (d.m_cost, d.t_cost, d.p_cost)
         );
+    }
+
+    #[test]
+    fn header_getters_return_expected_values() {
+        let mut h = header();
+        h.created = 1_700_000_000;
+        h.modified = 1_700_000_100;
+        h.last_used = 1_700_000_200;
+
+        assert_eq!(h.get_id(), &h.id);
+        assert_eq!(h.get_version(), VAULT_VERSION);
+        assert_eq!(h.get_name(), "Personal");
+        assert_eq!(h.get_created(), systemtime_from_timestamp(1_700_000_000));
+        assert_eq!(h.get_modified(), systemtime_from_timestamp(1_700_000_100));
+        assert_eq!(h.get_last_used(), systemtime_from_timestamp(1_700_000_200));
+    }
+
+    #[test]
+    fn header_new_initializes_metadata() {
+        let h = VaultHeader::new("Personal", KdfParams::default()).unwrap();
+        assert_eq!(h.get_name(), "Personal");
+        assert_eq!(h.get_version(), VAULT_VERSION);
+        assert_eq!(h.get_created(), h.get_modified());
+        assert_eq!(h.get_last_used(), UNIX_EPOCH);
+    }
+
+    #[test]
+    fn header_timestamps_survive_roundtrip() {
+        let mut h = header();
+        h.created = 1_700_000_000;
+        h.modified = 1_700_000_100;
+        h.last_used = 1_700_000_200;
+
+        let (r, _) = VaultHeader::from_bytes(&h.to_bytes()).unwrap();
+        assert_eq!(r.get_id(), h.get_id());
+        assert_eq!(r.get_created(), h.get_created());
+        assert_eq!(r.get_modified(), h.get_modified());
+        assert_eq!(r.get_last_used(), h.get_last_used());
+    }
+
+    #[test]
+    fn header_set_name_updates_name_and_modified() {
+        let mut h = header();
+        h.modified = 1_700_000_000;
+
+        h.set_name("Work").unwrap();
+        assert_eq!(h.get_name(), "Work");
+        assert!(h.get_modified() > systemtime_from_timestamp(1_700_000_000));
+    }
+
+    #[test]
+    fn header_set_name_rejects_too_long_name_and_keeps_old_one() {
+        let mut h = header();
+        h.modified = 1_700_000_000;
+
+        assert!(h.set_name(&"a".repeat(MAX_VAULT_NAME_LEN + 1)).is_err());
+        assert_eq!(h.get_name(), "Personal");
+        assert_eq!(h.get_modified(), systemtime_from_timestamp(1_700_000_000));
+    }
+
+    #[test]
+    fn header_set_version_updates_version_and_modified() {
+        let mut h = header();
+        h.modified = 1_700_000_000;
+
+        h.set_version(2);
+        assert_eq!(h.get_version(), 2);
+        assert!(h.get_modified() > systemtime_from_timestamp(1_700_000_000));
     }
 
     #[test]
@@ -786,8 +1025,8 @@ mod tests {
     #[test]
     fn lock_unlock_roundtrip() {
         let v = unlocked_vault();
-        let locked = lock_vault(b"master", &v).unwrap();
-        let r = unlock_vault(b"master", &locked).unwrap();
+        let locked = v.lock("master").unwrap();
+        let r = locked.unlock("master").unwrap();
         assert_eq!(r.entries.len(), v.entries.len());
         for (a, b) in r.entries.iter().zip(&v.entries) {
             assert_eq!(a.get_name(), b.get_name());
@@ -798,10 +1037,10 @@ mod tests {
     #[test]
     fn lock_unlock_roundtrip_through_bytes() {
         let v = unlocked_vault();
-        let bytes = lock_vault(b"master", &v).unwrap().to_bytes();
+        let bytes = v.lock("master").unwrap().to_bytes();
         let locked = VaultLocked::from_bytes(&bytes).unwrap();
         assert_eq!(locked.get_name(), "Personal");
-        let r = unlock_vault(b"master", &locked).unwrap();
+        let r = locked.unlock("master").unwrap();
         assert_eq!(r.get_name(), "Personal");
         assert_eq!(r.entries[0].to_bytes(), v.entries[0].to_bytes());
     }
@@ -810,28 +1049,28 @@ mod tests {
     fn lock_unlock_empty_vault() {
         let mut v = unlocked_vault();
         v.entries.clear();
-        let locked = lock_vault(b"master", &v).unwrap();
-        assert!(unlock_vault(b"master", &locked).unwrap().entries.is_empty());
+        let locked = v.lock("master").unwrap();
+        assert!(locked.unlock("master").unwrap().entries.is_empty());
     }
 
     #[test]
     fn unlock_rejects_wrong_password() {
-        let locked = lock_vault(b"master", &unlocked_vault()).unwrap();
-        assert!(unlock_vault(b"wrong", &locked).is_err());
+        let locked = unlocked_vault().lock("master").unwrap();
+        assert!(locked.unlock("wrong").is_err());
     }
 
     #[test]
     fn unlock_rejects_modified_payload() {
-        let mut locked = lock_vault(b"master", &unlocked_vault()).unwrap();
+        let mut locked = unlocked_vault().lock("master").unwrap();
         locked.payload[0] ^= 1;
-        assert!(unlock_vault(b"master", &locked).is_err());
+        assert!(locked.unlock("master").is_err());
     }
 
     #[test]
-    fn lock_vault_uses_fresh_salt_and_nonce() {
+    fn lock_uses_fresh_salt_and_nonce() {
         let v = unlocked_vault();
-        let a = lock_vault(b"master", &v).unwrap();
-        let b = lock_vault(b"master", &v).unwrap();
+        let a = v.lock("master").unwrap();
+        let b = v.lock("master").unwrap();
         assert_ne!(a.header.salt, b.header.salt);
         assert_ne!(a.header.nonce, b.header.nonce);
         assert_ne!(a.payload, b.payload);
@@ -839,15 +1078,261 @@ mod tests {
 
     #[test]
     fn unlock_rejects_modified_header() {
-        let mut locked = lock_vault(b"master", &unlocked_vault()).unwrap();
+        let mut locked = unlocked_vault().lock("master").unwrap();
         locked.header.version += 1;
-        assert!(unlock_vault(b"master", &locked).is_err());
+        assert!(locked.unlock("master").is_err());
     }
 
     #[test]
     fn unlock_rejects_modified_name() {
-        let mut locked = lock_vault(b"master", &unlocked_vault()).unwrap();
+        let mut locked = unlocked_vault().lock("master").unwrap();
         locked.header.name = "Evil".to_owned();
-        assert!(unlock_vault(b"master", &locked).is_err());
+        assert!(locked.unlock("master").is_err());
+    }
+
+    fn entry_ids(v: &VaultUnlocked) -> Vec<Uuid> {
+        v.get_entries().iter().map(|e| *e.get_id()).collect()
+    }
+
+    #[test]
+    fn new_vault_has_no_entries() {
+        let v = VaultUnlocked::new("Personal").unwrap();
+        assert!(v.get_entries().is_empty());
+    }
+
+    #[test]
+    fn add_entry_appends_in_insertion_order() {
+        let mut v = VaultUnlocked::new("Personal").unwrap();
+        let a = Entry::new("Reddit", "hunter2", "muh", "kuh.de", "");
+        let b = Entry::new("Facebook", "pw", "", "", "notes");
+        let (a_id, b_id) = (*a.get_id(), *b.get_id());
+
+        v.add_entry(a);
+        assert_eq!(entry_ids(&v), [a_id]);
+        v.add_entry(b);
+        assert_eq!(entry_ids(&v), [a_id, b_id]);
+        assert_eq!(v.get_entries()[1].get_name(), "Facebook");
+    }
+
+    #[test]
+    fn get_entry_finds_entry_by_id() {
+        let v = unlocked_vault();
+        let id = *v.entries[1].get_id();
+        let e = v.get_entry(&id).unwrap();
+        assert_eq!(e.get_id(), &id);
+        assert_eq!(e.get_name(), "Facebook");
+    }
+
+    #[test]
+    fn get_entry_returns_none_for_unknown_id() {
+        let v = unlocked_vault();
+        assert!(v.get_entry(&Uuid::new_v4()).is_none());
+    }
+
+    #[test]
+    fn get_entry_mut_changes_are_visible_in_vault() {
+        let mut v = unlocked_vault();
+        let id = *v.entries[0].get_id();
+        v.get_entry_mut(&id).unwrap().set_password("correct horse");
+        assert_eq!(v.get_entry(&id).unwrap().get_password(), "correct horse");
+        // the other entry is untouched
+        assert_eq!(v.entries[1].get_password(), "pw");
+    }
+
+    #[test]
+    fn get_entry_mut_returns_none_for_unknown_id() {
+        let mut v = unlocked_vault();
+        assert!(v.get_entry_mut(&Uuid::new_v4()).is_none());
+    }
+
+    #[test]
+    fn remove_entry_returns_entry_and_keeps_order_of_others() {
+        let mut v = unlocked_vault();
+        v.add_entry(Entry::new("GitHub", "gh", "", "", ""));
+        let ids = entry_ids(&v);
+
+        // Remove the first entry, so a swap_remove would reorder the rest to [2, 1]
+        let removed = v.remove_entry(&ids[0]).unwrap();
+        assert_eq!(removed.get_id(), &ids[0]);
+        assert_eq!(removed.get_name(), "Reddit");
+        assert_eq!(entry_ids(&v), [ids[1], ids[2]]);
+        assert!(v.get_entry(&ids[0]).is_none());
+    }
+
+    #[test]
+    fn remove_entry_returns_none_for_unknown_id() {
+        let mut v = unlocked_vault();
+        let before = entry_ids(&v);
+        assert!(v.remove_entry(&Uuid::new_v4()).is_none());
+        assert_eq!(entry_ids(&v), before);
+    }
+
+    #[test]
+    fn remove_entry_twice_returns_none_the_second_time() {
+        let mut v = unlocked_vault();
+        let id = *v.entries[0].get_id();
+        assert!(v.remove_entry(&id).is_some());
+        assert!(v.remove_entry(&id).is_none());
+        assert_eq!(v.get_entries().len(), 1);
+    }
+
+    #[test]
+    fn entry_changes_survive_lock_unlock() {
+        let mut v = unlocked_vault();
+        let ids = entry_ids(&v);
+        let added = Entry::new("GitHub", "gh", "octocat", "github.com", "");
+        let added_id = *added.get_id();
+
+        v.add_entry(added);
+        assert!(v.remove_entry(&ids[0]).is_some());
+        v.get_entry_mut(&ids[1]).unwrap().set_username("kuh");
+
+        let r = v.lock("master").unwrap().unlock("master").unwrap();
+        assert_eq!(entry_ids(&r), [ids[1], added_id]);
+        assert_eq!(r.get_entry(&ids[1]).unwrap().get_username(), "kuh");
+        assert_eq!(r.get_entry(&added_id).unwrap().get_url(), "github.com");
+    }
+
+    /// A unique directory under the system temp dir that is removed again on drop.
+    struct TempDir(PathBuf);
+
+    impl TempDir {
+        fn new() -> Self {
+            let path = std::env::temp_dir().join(format!("kuhkey-test-{}", Uuid::new_v4()));
+            std::fs::create_dir(&path).unwrap();
+            Self(path)
+        }
+    }
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn locked_vault() -> VaultLocked {
+        unlocked_vault().lock("master").unwrap()
+    }
+
+    #[test]
+    fn write_read_disk_roundtrip() {
+        let dir = TempDir::new();
+        let path = dir.0.join("vault.barn");
+        let locked = locked_vault();
+
+        let written = locked.write_to_disk(Some(&path)).unwrap();
+        assert_eq!(written, path);
+        assert_eq!(std::fs::read(&path).unwrap(), locked.to_bytes());
+
+        let read = VaultLocked::read_from_disk(&path).unwrap();
+        assert_eq!(read.get_id(), locked.get_id());
+        assert_eq!(read.get_name(), "Personal");
+        assert_eq!(read.to_bytes(), locked.to_bytes());
+    }
+
+    #[test]
+    fn unlock_after_disk_roundtrip() {
+        let dir = TempDir::new();
+        let v = unlocked_vault();
+        let path = v
+            .lock("master")
+            .unwrap()
+            .write_to_disk(Some(&dir.0.join("vault.barn")))
+            .unwrap();
+
+        let r = VaultLocked::read_from_disk(&path)
+            .unwrap()
+            .unlock("master")
+            .unwrap();
+        assert_eq!(r.get_id(), v.get_id());
+        assert_eq!(r.entries.len(), v.entries.len());
+        for (a, b) in r.entries.iter().zip(&v.entries) {
+            assert_eq!(a.to_bytes(), b.to_bytes());
+        }
+    }
+
+    #[test]
+    fn write_to_disk_creates_missing_parent_dirs() {
+        let dir = TempDir::new();
+        let path = dir.0.join("nested").join("dirs").join("vault.barn");
+        let locked = locked_vault();
+
+        locked.write_to_disk(Some(&path)).unwrap();
+        assert_eq!(
+            VaultLocked::read_from_disk(&path).unwrap().to_bytes(),
+            locked.to_bytes()
+        );
+    }
+
+    #[test]
+    fn write_to_disk_overwrites_existing_file() {
+        let dir = TempDir::new();
+        let path = dir.0.join("vault.barn");
+        // Longer than the vault, so any leftover bytes would show up after the write
+        std::fs::write(&path, [0xAB; 4096]).unwrap();
+        let locked = locked_vault();
+
+        locked.write_to_disk(Some(&path)).unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), locked.to_bytes());
+    }
+
+    #[test]
+    fn write_to_disk_leaves_no_tmp_file_behind() {
+        let dir = TempDir::new();
+        locked_vault()
+            .write_to_disk(Some(&dir.0.join("vault.barn")))
+            .unwrap();
+
+        let files: Vec<_> = std::fs::read_dir(&dir.0)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(files, ["vault.barn"]);
+    }
+
+    #[test]
+    fn write_to_disk_defaults_to_data_dir() {
+        let locked = locked_vault();
+        let expected = data_dir()
+            .unwrap()
+            .join(APP_ID)
+            .join(format!("{}.barn", locked.get_id()));
+
+        let path = locked.write_to_disk(None).unwrap();
+        // Read and clean up before asserting, so a failing assert doesn't leave the file behind
+        let read = VaultLocked::read_from_disk(&path);
+        let _ = std::fs::remove_file(&path);
+
+        assert_eq!(path, expected);
+        assert_eq!(read.unwrap().to_bytes(), locked.to_bytes());
+    }
+
+    #[test]
+    fn read_from_disk_rejects_missing_file() {
+        let dir = TempDir::new();
+        assert!(VaultLocked::read_from_disk(&dir.0.join("missing.barn")).is_err());
+    }
+
+    #[test]
+    fn read_from_disk_rejects_non_vault_file() {
+        let dir = TempDir::new();
+        let path = dir.0.join("vault.barn");
+        std::fs::write(&path, b"definitely not a vault").unwrap();
+        assert!(VaultLocked::read_from_disk(&path).is_err());
+    }
+
+    #[test]
+    fn tampered_file_on_disk_fails_to_unlock() {
+        let dir = TempDir::new();
+        let path = locked_vault()
+            .write_to_disk(Some(&dir.0.join("vault.barn")))
+            .unwrap();
+        let mut bytes = std::fs::read(&path).unwrap();
+        *bytes.last_mut().unwrap() ^= 1;
+        std::fs::write(&path, bytes).unwrap();
+
+        // The header is still intact so reading succeeds, but the auth tag no longer matches
+        let locked = VaultLocked::read_from_disk(&path).unwrap();
+        assert!(locked.unlock("master").is_err());
     }
 }
