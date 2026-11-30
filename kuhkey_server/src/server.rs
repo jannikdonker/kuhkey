@@ -3,6 +3,7 @@ use axum::{
     extract::State,
     routing::{any, get, post},
 };
+use kuhkey_core::auth::RawBearerToken;
 use reqwest::StatusCode;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
@@ -12,6 +13,7 @@ use std::{
     sync::{Arc, Mutex},
     time::SystemTime,
 };
+use zeroize::{Zeroize, ZeroizeOnDrop};
 
 const BASE_VAULT_PATH: &str = "temp/vaults";
 const DATABASE_PATH: &str = "temp/kuhkey_server.db";
@@ -35,17 +37,38 @@ pub struct VaultNameIdPair {
     pub entries_count: u32,
 }
 
+#[derive(Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
+pub struct CreateUserResponse {
+    pub auth_token: String,
+    pub user_id: String,
+}
+
 /// POST /api/v1/create_tables
 async fn db_create_tables(State(state): State<AppState>) -> Result<StatusCode, StatusCode> {
     let conn = state.connection.lock().unwrap();
-    conn.execute(
-        "CREATE TABLE IF NOT EXISTS user (
-            id    TEXT PRIMARY KEY,
-            name  TEXT NOT NULL UNIQUE
-        )",
-        (),
+    conn.execute_batch(
+        "PRAGMA foreign_keys = ON;
+
+        CREATE TABLE IF NOT EXISTS user (
+            id         TEXT PRIMARY KEY,
+            name       TEXT NOT NULL UNIQUE,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+
+        CREATE TABLE IF NOT EXISTS user_session (
+            id           TEXT PRIMARY KEY,
+            user_id      TEXT NOT NULL REFERENCES user(id) ON DELETE CASCADE,
+            token_hash   TEXT NOT NULL UNIQUE,
+            expires_at   TEXT NOT NULL,
+            created_at   TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_user_session_user_id ON user_session(user_id);",
     )
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+    // Custom indexes allow binary search:
+    // idx_user_session_user_id -> Speeds up SELECT * FROM user_session WHERE user_id = ?
 
     Ok(StatusCode::CREATED)
 }
@@ -54,10 +77,11 @@ async fn db_create_tables(State(state): State<AppState>) -> Result<StatusCode, S
 async fn db_create_user(
     State(state): State<AppState>,
     Json(username): Json<String>,
-) -> Result<StatusCode, StatusCode> {
+) -> Result<Json<CreateUserResponse>, StatusCode> {
     // Unwrap here is safe because we are not in a multithreaded environment
     let user_id = String::from(uuid::Uuid::new_v4());
     // We have to scope the connection here so we drop the mutex on `conn` before we use .await later down
+    // Create a user
     let rows = {
         let conn = state.connection.lock().unwrap();
         conn.execute(
@@ -71,10 +95,26 @@ async fn db_create_user(
         return Err(StatusCode::CONFLICT);
     }
 
+    // Create a session for the user
+    let session_id = String::from(uuid::Uuid::new_v4());
+    let raw_auth_token =
+        RawBearerToken::generate().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let hashed_token = raw_auth_token.hash();
+
+    {
+        let conn = state.connection.lock().unwrap();
+        // Tokens expire 7 days from point of creation
+        conn.execute(
+            "INSERT INTO user_session (id, user_id, token_hash, expires_at) VALUES (?1, ?2, ?3, datetime('now', '+7 days'));"
+            , (&session_id, &user_id, &hashed_token),).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+    };
     // Safe to await now because the Mutex has been dropped
     let result = tokio::fs::create_dir(format!("{BASE_VAULT_PATH}/{}", user_id)).await;
     match result {
-        Ok(_) => Ok(StatusCode::CREATED),
+        Ok(_) => Ok(Json(CreateUserResponse {
+            auth_token: raw_auth_token.get_token().to_string(),
+            user_id,
+        })),
         Err(err) => {
             eprintln!("Error while creating vault directory for user: {:?}", err);
             eprintln!("Removing DB entry...");
@@ -84,6 +124,7 @@ async fn db_create_user(
             // No need to unwrap this or return an error for this because we error the next line anyway
             let conn = state.connection.lock().unwrap();
             let _ = conn.execute("DELETE FROM user WHERE name = ?1;", (&username,));
+            let _ = conn.execute("DELETE FROM user_session WHERE user_id = ?1;", (&user_id,));
 
             Err(StatusCode::INTERNAL_SERVER_ERROR)
         }

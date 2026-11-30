@@ -5,7 +5,7 @@ use anyhow::anyhow;
 use kuhkey_core::VaultLocked;
 use server::{UserAccount, start_server};
 
-use crate::server::VaultNameIdPair;
+use crate::server::{CreateUserResponse, VaultNameIdPair};
 
 const BASE_URL: &str = "http://localhost:8080/api/v1";
 
@@ -48,18 +48,24 @@ impl KuhKeyClient {
     /// Create a user account
     ///
     /// This creates an entry in the user db as well as create an empty vault directory for the user
-    pub async fn create_user_account(&self, user_name: impl Into<String>) -> anyhow::Result<()> {
+    pub async fn create_user_account(
+        &self,
+        user_name: impl Into<String>,
+    ) -> anyhow::Result<CreateUserResponse> {
         let user_name = user_name.into();
         string_has_illegal_chars(&user_name)?;
 
-        self.client
+        let response: CreateUserResponse = self
+            .client
             .post(format!("{BASE_URL}/create_user"))
             .json(&user_name)
             .send()
             .await?
-            .error_for_status()?;
+            .error_for_status()?
+            .json()
+            .await?;
 
-        Ok(())
+        Ok(response)
     }
 
     /// Request a user
@@ -314,7 +320,11 @@ async fn main() -> anyhow::Result<()> {
                 println!("What should the test account be named?");
                 let mut name_buffer = String::new();
                 std::io::stdin().read_line(&mut name_buffer).unwrap();
-                client.create_user_account(name_buffer.trim()).await?
+                let response = client.create_user_account(name_buffer.trim()).await?;
+                println!(
+                    "Created user with id `{}` and auth token `{}`",
+                    response.user_id, response.auth_token
+                );
             }
             "3" => {
                 println!("Which user?");
