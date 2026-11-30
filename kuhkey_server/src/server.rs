@@ -154,18 +154,24 @@ async fn db_get_user_vault_with_name(
         .map_err(|_| StatusCode::NOT_FOUND)?;
 
     let user_vault_dir = PathBuf::from(BASE_VAULT_PATH).join(&user_id);
+    let mut entries = tokio::fs::read_dir(&user_vault_dir)
+        .await
+        .map_err(|_| StatusCode::NOT_FOUND)?;
 
-    // TODO: Implement tokio::fs::read_dir here (not an iterator so bigger change)
-    for entry in std::fs::read_dir(user_vault_dir).map_err(|_| StatusCode::NOT_FOUND)? {
-        let vault = entry.map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-        let vault_bytes = tokio::fs::read(vault.path())
+    while let Some(entry) = entries
+        .next_entry()
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+    {
+        let vault_path = entry.path();
+        let vault_bytes = tokio::fs::read(&vault_path)
             .await
-            .map_err(|_| StatusCode::NOT_FOUND)?;
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
         let locked_vault = kuhkey_core::VaultLocked::from_bytes(&vault_bytes)
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
-        if locked_vault.get_name() == vaultname {
+        if locked_vault.get_name() == &vaultname {
             return Ok(Json(vault_bytes));
         }
     }
@@ -183,28 +189,41 @@ async fn db_get_all_vaults_from_user(
         .map_err(|_| StatusCode::NOT_FOUND)?;
 
     let vault_path = PathBuf::from(BASE_VAULT_PATH).join(&user_id);
+    let mut entries = tokio::fs::read_dir(&vault_path)
+        .await
+        .map_err(|_| StatusCode::NOT_FOUND)?;
+    let mut user_vaults = Vec::new();
 
-    // TODO: Implement tokio::fs::read_dir here (not an iterator so bigger change)
-    let user_vaults: Vec<VaultNameIdPair> = std::fs::read_dir(&vault_path)
-        .map_err(|_| StatusCode::NOT_FOUND)?
-        .filter_map(|file| file.ok()) // Ignore `None` vaules
-        .filter(|file| file.path().is_file()) // Only collect files
-        .map(|file| file.file_name().to_string_lossy().into_owned()) // Get file names
-        .map(|file_name| {
-            // TODO: Figure out how to do this without unwrapping
-            let path = PathBuf::from(BASE_VAULT_PATH)
-                .join(&user_id)
-                .join(&file_name);
-            // TODO: Implement tokio::fs::read here (closure is not async so bigger change) (no idea how to await a list of closures...)
-            let vault_bytes = std::fs::read(path).unwrap();
-            let vault_header = kuhkey_core::VaultLocked::from_bytes(&vault_bytes).unwrap();
+    while let Some(entry) = entries
+        .next_entry()
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+    {
+        let entry_path = entry.path();
+        let is_file = tokio::fs::metadata(&entry_path)
+            .await
+            .map(|file| file.is_file())
+            .unwrap_or(false);
 
-            VaultNameIdPair {
-                vault_id: vault_header.get_id().to_string(),
-                vault_name: vault_header.get_name().to_string(),
-            }
-        })
-        .collect();
+        // Safety check so we only try to read files
+        // This should never not be true!
+        if !is_file {
+            eprintln!("[INFO]: Tried to read something different than a file!");
+            continue;
+        }
+
+        let vault_bytes = tokio::fs::read(&entry_path)
+            .await
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+        let vault_header = kuhkey_core::VaultLocked::from_bytes(&vault_bytes)
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+        user_vaults.push(VaultNameIdPair {
+            vault_id: vault_header.get_id().to_string(),
+            vault_name: vault_header.get_name().to_string(),
+        });
+    }
 
     Ok(Json(user_vaults))
 }
@@ -249,7 +268,9 @@ async fn db_delete_vault(
         return Err(StatusCode::NOT_FOUND);
     }
 
-    std::fs::remove_file(&vault_path).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    tokio::fs::remove_file(&vault_path)
+        .await
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
     Ok(StatusCode::NO_CONTENT)
 }
