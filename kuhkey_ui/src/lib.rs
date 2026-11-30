@@ -10,7 +10,7 @@ pub fn App() -> Element {
 
     rsx! {
         if logged_in() {
-            Home {}
+            Home { on_logout: move |_| logged_in.set(false) }
         } else {
             Login { on_login: move |_| logged_in.set(true) }
         }
