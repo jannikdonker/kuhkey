@@ -657,12 +657,14 @@ impl VaultUnlocked {
     /// Add an entry to the unlocked vault.
     pub fn add_entry(&mut self, entry: Entry) {
         self.entries.push(entry);
+        self.header.entries_count = self.entries.len() as u32;
     }
 
     /// Remove an entry from the unlocked vault.
     /// Returns None if the entry is not in the vault.
     pub fn remove_entry(&mut self, id: &Uuid) -> Option<Entry> {
         let index = self.entries.iter().position(|e| e.get_id() == id)?;
+        self.header.entries_count = self.entries.len() as u32;
         Some(self.entries.remove(index))
     }
 
