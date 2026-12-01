@@ -660,6 +660,11 @@ impl VaultUnlocked {
         self.header.entries_count = self.entries.len() as u32;
     }
 
+    /// Returns the number of entries stored in the header.
+    pub fn get_entries_count(&self) -> u32 {
+        self.header.entries_count
+    }
+
     /// Remove an entry from the unlocked vault.
     /// Returns None if the entry is not in the vault.
     pub fn remove_entry(&mut self, id: &Uuid) -> Option<Entry> {
