@@ -1,11 +1,11 @@
 use axum::{
     Json, Router,
-    extract::State,
-    routing::{any, get, post},
+    extract::{FromRef, FromRequestParts, State},
+    http::request::Parts,
 };
 use kuhkey_core::auth::RawBearerToken;
-use reqwest::StatusCode;
-use rusqlite::Connection;
+use reqwest::{StatusCode, header::AUTHORIZATION};
+use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::{
     net::SocketAddr,
@@ -22,6 +22,64 @@ const FILE_EXTENSION: &str = "barn";
 #[derive(Clone)]
 struct AppState {
     connection: Arc<Mutex<Connection>>,
+}
+
+pub struct AuthUser {
+    pub user_id: String,
+}
+
+// This handles authentication for before we pass in onto the handler
+// which routes the request to the appropiate function
+impl FromRequestParts<AppState> for AuthUser {
+    type Rejection = StatusCode;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        let Some(auth_header) = parts
+            .headers
+            .get(AUTHORIZATION)
+            .and_then(|value| value.to_str().ok())
+        else {
+            tracing::info!("No auth header provided!");
+            return Err(StatusCode::UNAUTHORIZED);
+        };
+
+        let Some(raw_token) = auth_header
+            .strip_prefix("Bearer ")
+            .map(str::trim)
+            .filter(|t| !t.is_empty())
+        else {
+            tracing::info!("Unable to find token in auth header");
+            return Err(StatusCode::UNAUTHORIZED);
+        };
+
+        let raw_bearer_token = RawBearerToken::from(raw_token);
+        let hashed_bearer_token = RawBearerToken::hash(&raw_bearer_token);
+
+        let app_state = AppState::from_ref(state);
+        let user_id: Option<String> = {
+            let conn = app_state
+                .connection
+                .lock()
+                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+            conn.query_row(
+                "SELECT user_id FROM user_session
+                             WHERE token_hash = ?1 AND expires_at > datetime('now')",
+                [&hashed_bearer_token],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        };
+
+        match user_id {
+            Some(user_id) => Ok(AuthUser { user_id }),
+            None => Err(StatusCode::UNAUTHORIZED),
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize, Debug)]
@@ -133,19 +191,19 @@ async fn db_create_user(
 
 /// GET /api/v1/get_user
 async fn db_get_user(
+    auth: AuthUser,
     State(state): State<AppState>,
-    Json(username): Json<String>,
 ) -> Result<Json<UserAccount>, StatusCode> {
     let conn = state
         .connection
         .lock()
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let mut statement = conn
-        .prepare("SELECT * FROM user WHERE name = ?1")
+        .prepare("SELECT * FROM user WHERE id = ?1")
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
     let user = statement
-        .query_one([&username], |row| {
+        .query_one([&auth.user_id], |row| {
             let user_id: String = row.get(0)?;
             let username: String = row.get(1)?;
 
@@ -164,16 +222,12 @@ async fn db_get_user(
 
 /// GET /api/v1/get_user_vault_with_id
 async fn db_get_user_vault_with_id(
-    State(state): State<AppState>,
-    Json((username, vault_id)): Json<(String, String)>,
+    auth: AuthUser,
+    Json(vault_id): Json<String>,
 ) -> Result<Json<Vec<u8>>, StatusCode> {
-    let user_id = db_get_user_id(State(state), &username)
-        .await
-        .map_err(|_| StatusCode::NOT_FOUND)?;
-
-    let vault_name = format!("{vault_id}.{FILE_EXTENSION}");
+    let vault_name = format!("{}.{FILE_EXTENSION}", &vault_id);
     let path = PathBuf::from(BASE_VAULT_PATH)
-        .join(&user_id)
+        .join(&auth.user_id)
         .join(&vault_name);
 
     if !path.exists() {
@@ -188,14 +242,10 @@ async fn db_get_user_vault_with_id(
 
 /// GET /api/v1/get_user_vault_with_name
 async fn db_get_user_vault_with_name(
-    State(state): State<AppState>,
-    Json((username, vaultname)): Json<(String, String)>,
+    auth: AuthUser,
+    Json(vaultname): Json<String>,
 ) -> Result<Json<Vec<u8>>, StatusCode> {
-    let user_id = db_get_user_id(State(state), &username)
-        .await
-        .map_err(|_| StatusCode::NOT_FOUND)?;
-
-    let user_vault_dir = PathBuf::from(BASE_VAULT_PATH).join(&user_id);
+    let user_vault_dir = PathBuf::from(BASE_VAULT_PATH).join(&auth.user_id);
     let mut entries = tokio::fs::read_dir(&user_vault_dir)
         .await
         .map_err(|_| StatusCode::NOT_FOUND)?;
@@ -447,26 +497,35 @@ fn app(conn: Connection) -> Router {
         connection: Arc::new(Mutex::new(conn)),
     };
     Router::new()
-        .route("/api/v1/create_tables", post(db_create_tables))
-        .route("/api/v1/create_user", post(db_create_user))
-        .route("/api/v1/get_user", get(db_get_user))
+        .route(
+            "/api/v1/create_tables",
+            axum::routing::post(db_create_tables),
+        )
+        .route("/api/v1/create_user", axum::routing::post(db_create_user))
+        .route("/api/v1/get_user", axum::routing::get(db_get_user))
         .route(
             "/api/v1/get_user_vault_with_id",
-            get(db_get_user_vault_with_id),
+            axum::routing::get(db_get_user_vault_with_id),
         )
         .route(
             "/api/v1/get_user_vault_with_name",
-            get(db_get_user_vault_with_name),
+            axum::routing::get(db_get_user_vault_with_name),
         )
         .route(
             "/api/v1/get_all_vaults_from_user",
-            get(db_get_all_vaults_from_user),
+            axum::routing::get(db_get_all_vaults_from_user),
         )
-        .route("/api/v1/delete_user", any(db_delete_user))
-        .route("/api/v1/delete_vault", any(db_delete_vault))
-        .route("/api/v1/change_user_name", post(db_change_user_name))
-        .route("/api/v1/is_sync_needed", get(db_is_sync_needed))
-        .route("/api/v1/sync_vault", post(db_sync_vault))
+        .route("/api/v1/delete_user", axum::routing::any(db_delete_user))
+        .route("/api/v1/delete_vault", axum::routing::any(db_delete_vault))
+        .route(
+            "/api/v1/change_user_name",
+            axum::routing::post(db_change_user_name),
+        )
+        .route(
+            "/api/v1/is_sync_needed",
+            axum::routing::get(db_is_sync_needed),
+        )
+        .route("/api/v1/sync_vault", axum::routing::post(db_sync_vault))
         .with_state(state)
 }
 

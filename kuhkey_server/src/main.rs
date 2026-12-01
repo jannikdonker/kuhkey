@@ -11,6 +11,7 @@ const BASE_URL: &str = "http://localhost:8080/api/v1";
 
 pub struct KuhKeyClient {
     pub client: reqwest::Client,
+    auth_token: String,
 }
 
 /// Checks if the string contains illegal characters and returns an error if thats the case
@@ -23,11 +24,20 @@ fn string_has_illegal_chars(input: &str) -> anyhow::Result<()> {
     }
 }
 
+// dcsG0in0d8yDzB7Rcq9Mq3L4KyZkfqUw0Wj6UoJT3Qw
+
 impl KuhKeyClient {
     /// Create a new KuhKey Client
     pub fn new() -> Self {
         let client = reqwest::Client::new();
-        Self { client }
+        Self {
+            client,
+            auth_token: String::new(),
+        }
+    }
+
+    pub fn set_token(&mut self, auth_token: &str) {
+        self.auth_token = auth_token.to_string();
     }
 
     /// Private function to create the user tables once
@@ -69,15 +79,13 @@ impl KuhKeyClient {
     }
 
     /// Request a user
-    pub async fn get_user(&self, user_name: impl Into<String>) -> anyhow::Result<UserAccount> {
-        let user_name = user_name.into();
-
-        string_has_illegal_chars(&user_name)?;
+    pub async fn get_user(&self) -> anyhow::Result<UserAccount> {
+        println!("Making request with: {}", self.auth_token);
 
         let user_account: UserAccount = self
             .client
             .get(format!("{BASE_URL}/get_user"))
-            .json(&user_name)
+            .bearer_auth(&self.auth_token)
             .send()
             .await?
             .error_for_status()?
@@ -90,19 +98,17 @@ impl KuhKeyClient {
     /// Request a vault from a user using the vault id
     pub async fn get_user_vault_with_id(
         &self,
-        user_name: impl Into<String>,
         vault_id: impl Into<String>,
     ) -> anyhow::Result<VaultLocked> {
-        let user_name = user_name.into();
         let vault_id = vault_id.into();
 
-        string_has_illegal_chars(&user_name)?;
         string_has_illegal_chars(&vault_id)?;
 
         let user_vault: Vec<u8> = self
             .client
             .get(format!("{BASE_URL}/get_user_vault_with_id"))
-            .json(&(&user_name, &vault_id))
+            .bearer_auth(&self.auth_token)
+            .json(&vault_id)
             .send()
             .await?
             .error_for_status()?
@@ -115,19 +121,17 @@ impl KuhKeyClient {
     /// Request a vault from a user using the vault name
     pub async fn get_user_vault_with_name(
         &self,
-        user_name: impl Into<String>,
         vault_name: impl Into<String>,
     ) -> anyhow::Result<VaultLocked> {
-        let user_name = user_name.into();
         let vault_name = vault_name.into();
 
-        string_has_illegal_chars(&user_name)?;
         string_has_illegal_chars(&vault_name)?;
 
         let user_vault: Vec<u8> = self
             .client
             .get(format!("{BASE_URL}/get_user_vault_with_name"))
-            .json(&(&user_name, &vault_name))
+            .bearer_auth(&self.auth_token)
+            .json(&vault_name)
             .send()
             .await?
             .error_for_status()?
@@ -292,7 +296,7 @@ async fn main() -> anyhow::Result<()> {
     // Give the background task a tiny moment
     tokio::time::sleep(Duration::from_millis(50)).await;
 
-    let client = KuhKeyClient::new();
+    let mut client = KuhKeyClient::new();
     let mut buffer = String::new();
 
     println!("KuhKey Server Test environment");
@@ -321,45 +325,31 @@ async fn main() -> anyhow::Result<()> {
                 let mut name_buffer = String::new();
                 std::io::stdin().read_line(&mut name_buffer).unwrap();
                 let response = client.create_user_account(name_buffer.trim()).await?;
-                println!(
-                    "Created user with id `{}` and auth token `{}`",
-                    response.user_id, response.auth_token
-                );
+                client.set_token(&response.auth_token);
+                println!("SET CLIENT TOKEN! {}", &response.auth_token);
             }
             "3" => {
-                println!("Which user?");
-                let mut name_buffer = String::new();
-                std::io::stdin().read_line(&mut name_buffer).unwrap();
-
-                let user = client.get_user(name_buffer.trim()).await.unwrap();
+                let user = client.get_user().await.unwrap();
                 println!("Got user: {user:?}");
             }
             "4" => {
-                println!("Which user?");
-                let mut name_buffer = String::new();
-                std::io::stdin().read_line(&mut name_buffer).unwrap();
-
                 println!("Enter vault ID: ");
                 let mut vault_buffer = String::new();
                 std::io::stdin().read_line(&mut vault_buffer).unwrap();
 
                 let user_vault = client
-                    .get_user_vault_with_id(name_buffer.trim(), vault_buffer.trim())
+                    .get_user_vault_with_id(vault_buffer.trim())
                     .await
                     .unwrap();
                 println!("Got user vault: {}", user_vault.get_name());
             }
             "5" => {
-                println!("Which user?");
-                let mut name_buffer = String::new();
-                std::io::stdin().read_line(&mut name_buffer).unwrap();
-
                 println!("Enter vault name: ");
                 let mut vault_buffer = String::new();
                 std::io::stdin().read_line(&mut vault_buffer).unwrap();
 
                 let user_vault = client
-                    .get_user_vault_with_name(name_buffer.trim(), vault_buffer.trim())
+                    .get_user_vault_with_name(vault_buffer.trim())
                     .await
                     .unwrap();
                 println!("Got user vault: {}", user_vault.get_name());
