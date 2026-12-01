@@ -3288,11 +3288,9 @@ version = "0.1.0"
 dependencies = [
  "dioxus",
  "getrandom 0.4.3",
- "gloo-timers",
- "kuhkey_core",
+ "kuhkey_ui",
  "uuid",
  "wasm-bindgen",
- "web-sys",
 ]
 
 [[package]]
