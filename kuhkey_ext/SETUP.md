@@ -6,19 +6,18 @@ The popup UI is a Dioxus app written in Rust. WXT only provides the extension sh
 
 ```
 kuhkey_core     Rust logic (crypto, vault, generator)
-kuhkey_ext      Dioxus components (src/components/), mounted by #[wasm_bindgen(start)]
+kuhkey_ui       the whole UI (same as the desktop app)
+kuhkey_ext      only src/lib.rs, mounts kuhkey_ui::App with #[wasm_bindgen(start)]
   ↓ wasm-pack build
 web/wasm/       .wasm + JS wrapper
   ↓ main.ts only calls init()
 web/            WXT project → .output/chrome-mv3/
 ```
 
-- `src/lib.rs`: starts Dioxus and mounts it into `<div id="main">` in `entrypoints/popup/index.html`.
-- `src/app.rs`: root component plus shared state (entries, selected entry, toast).
-- `src/components/`: entry list (`list.rs`) and detail view (`detail.rs`).
-- `src/mock.rs`: the test entries shown for now (no login, no adding/editing yet).
-- `src/browser.rs`: clipboard.
-- Styling still comes from `entrypoints/popup/style.css`; the components use the same class names.
+- The popup shows the same UI as the desktop app. Change the UI in `kuhkey_ui/src/`, not here.
+- `src/lib.rs`: starts Dioxus with `kuhkey_ui::App` and mounts it into `<div id="main">` in `entrypoints/popup/index.html`.
+- Styling comes from `entrypoints/popup/style.css`. It loads Tailwind and the shared design file `kuhkey_ui/assets/theme.css` (the same file desktop uses), and only sets the popup size.
+- Images used by `kuhkey_ui` (e.g. the logo) are copied into `web/public/`, see `kuhkey_ui/src/images.rs`.
 
 Things to keep in mind (MV3 CSP allows no `eval`):
 - Don't use `document::eval`, `document::Title` & co. from Dioxus, they need `eval`.

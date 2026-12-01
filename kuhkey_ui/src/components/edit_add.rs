@@ -1,3 +1,4 @@
+use crate::shared::Button;
 use dioxus::prelude::*;
 use kuhkey_core::Entry;
 use kuhkey_core::generator::{MAXIMUM_PASSWORD_LENGTH, PasswordOptions, generate_password};
@@ -8,7 +9,7 @@ fn NumberField(text: String, mut state: Signal<usize>) -> Element {
         label { class: "flex items-center gap-2",
             "{text}"
             input {
-                class: "w-16 px-2 py-1 bg-transparent border border-black dark:border-white rounded outline-none focus:border-[#FA8DAD]",
+                class: "w-16 px-2 py-1 bg-transparent border border-line rounded outline-none focus:border-brand-udder-pink-hover",
                 r#type: "number",
                 min: "1",
                 max: "{MAXIMUM_PASSWORD_LENGTH}",
@@ -28,7 +29,7 @@ fn Checkbox(text: String, mut state: Signal<bool>) -> Element {
     rsx! {
         label { class: "flex items-center gap-2 cursor-pointer",
             input {
-                class: "accent-[#FA8DAD]",
+                class: "accent-brand-udder-pink-hover",
                 r#type: "checkbox",
                 checked: state(),
                 onchange: move |e| state.set(e.checked()),
@@ -58,12 +59,12 @@ pub fn EditAdd(
     let exclude_lookalikes = use_signal(|| false);
     let mut error = use_signal(|| None::<String>);
 
-    let input_class = "w-full px-3 py-2 bg-transparent border border-black dark:border-white rounded outline-none focus:border-[#FA8DAD]";
+    let input_class = "w-full px-3 py-2 bg-transparent border border-line rounded outline-none focus:border-brand-udder-pink-hover";
 
     //TODO: design
     rsx! {
-      div { class: "min-h-screen p-4 flex flex-col gap-3 bg-white dark:bg-[#242424] text-black dark:text-white",
-            div { class: "flex flex-col gap-3 w-full px-3 py-2 border border-black dark:border-white rounded outline-none focus:border-[#FA8DAD]",
+      div { class: "min-h-screen p-4 flex flex-col gap-3 bg-page text-fg",
+            div { class: "flex flex-col gap-3 w-full px-3 py-2 border border-line rounded outline-none focus:border-brand-udder-pink-hover",
                 input { class: input_class, value: "{name}", oninput: move |e| name.set(e.value()) }
                 input { class: input_class, value: "{url}", oninput: move |e| url.set(e.value()) }
                 input { class: input_class, value: "{username}", oninput: move |e| username.set(e.value()) }
@@ -78,7 +79,7 @@ pub fn EditAdd(
                         Checkbox { text: "Exclude lookalikes", state: exclude_lookalikes }
                     }
                     button {
-                        class: "mt-2 px-2 py-1 border border-black dark:border-white rounded hover:border-[#FA8DAD] cursor-pointer",
+                        class: "mt-2 px-2 py-1 border border-line rounded hover:border-brand-udder-pink-hover cursor-pointer",
                         onclick: move |_| {
                             let options = PasswordOptions {
                                 length: length(),
@@ -99,15 +100,14 @@ pub fn EditAdd(
                         "Generate"
                     }
                     if let Some(msg) = error() {
-                        p { class: "mt-1 text-sm text-red-500", "{msg}" }
+                        p { class: "mt-1 text-sm text-error", "{msg}" }
                     }
                 }
-                textarea { class: "resize-y min-h-24 px-3 py-2 bg-transparent border border-black dark:border-white rounded outline-none focus:border-[#FA8DAD]", value: "{notes}", oninput: move |e| notes.set(e.value()) }
+                textarea { class: "resize-y min-h-24 px-3 py-2 bg-transparent border border-line rounded outline-none focus:border-brand-udder-pink-hover", value: "{notes}", oninput: move |e| notes.set(e.value()) }
             }
 
             div { class: "flex gap-3",
-                button {
-                    class: "px-2 py-1 border border-black dark:border-white rounded hover:border-[#FA8DAD] cursor-pointer",
+                Button {
                     onclick: move |_| {
                         let mut updated = entry.clone();
                         updated.set_name(&name.read());
@@ -119,8 +119,7 @@ pub fn EditAdd(
                     },
                     "Save"
                 }
-                button {
-                    class: "px-2 py-1 border border-black dark:border-white rounded hover:border-[#FA8DAD] cursor-pointer",
+                Button {
                     onclick: move |_| {
                         //TODO: Delete password placeholder incase of new password
                         on_cancel.call(());

@@ -39,6 +39,14 @@ jobs:
       - name: Cache
         uses: Swatinem/rust-cache@v2
 
+      # desktop css is generated, asset!() needs the file to compile
+      - name: Generate desktop CSS (Tailwind)
+        working-directory: kuhkey_desktop
+        shell: bash
+        run: |
+          npm install --no-save --no-package-lock tailwindcss@4 @tailwindcss/cli@4
+          npx tailwindcss -i tailwind.css -o assets/tailwind.css
+
       - name: Check formatting
         run: cargo fmt --all --check
 
@@ -76,6 +84,14 @@ jobs:
 
       - name: Cache
         uses: Swatinem/rust-cache@v2
+
+      # desktop css is generated, asset!() needs the file to compile
+      - name: Generate desktop CSS (Tailwind)
+        working-directory: kuhkey_desktop
+        shell: bash
+        run: |
+          npm install --no-save --no-package-lock tailwindcss@4 @tailwindcss/cli@4
+          npx tailwindcss -i tailwind.css -o assets/tailwind.css
 
       - name: Build
         run: cargo build --workspace --verbose
