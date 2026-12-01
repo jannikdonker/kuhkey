@@ -5,7 +5,7 @@ const TAILWIND_CSS: Asset = asset!("/assets/tailwind.css");
 
 fn main() {
     let icon = icon_from_memory(include_bytes!("../../assets/icons/icon-light-512.png"))
-            .expect("kuhkey icon png is broken");
+        .expect("kuhkey icon png is broken");
     let window = WindowBuilder::new()
         .with_title("KuhKey")
         .with_window_icon(Some(icon))
