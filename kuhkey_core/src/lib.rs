@@ -26,9 +26,9 @@ const NONCE_LEN: usize = 24; // 24 for XChaCha20 (12 for AES-GCM)
 const SALT_LEN: usize = 16; // 16 for Argon2
 const KEY_LEN: usize = 32;
 
-/// MAGIC_BYTES + VERSION + UUID + NONCE + SALT + KdFParams + Timestamps + name length (u8) + entries count.
+/// MAGIC_BYTES + VERSION + UUID + NONCE + SALT + KdFParams + Timestamps + entries count + name length (u8).
 /// The variable-length vault name follows directly after.
-const HEADER_FIXED_LEN: usize = 4 + 4 + 16 + NONCE_LEN + SALT_LEN + 12 + 3 * 8 + 1 + 4;
+const HEADER_FIXED_LEN: usize = 4 + 4 + 16 + NONCE_LEN + SALT_LEN + 12 + 3 * 8 + 4 + 1;
 
 /// The name length is stored as a u8
 const MAX_VAULT_NAME_LEN: usize = u8::MAX as usize;
@@ -299,7 +299,7 @@ impl KdfParams {
     }
 }
 
-// Bytes: 4 + 4 + 16 + 24 + 16 + 12 + 1 + 3 * 8 +4 = 105, followed by 0..=255 bytes of name
+// Bytes: 4 + 4 + 16 + 24 + 16 + 12 + 1 + 4 + 3 * 8 = 105, followed by 0..=255 bytes of name
 // The header is stored in plaintext (but authenticated), so the name is readable without the password.
 #[derive(Clone)]
 pub struct VaultHeader {
