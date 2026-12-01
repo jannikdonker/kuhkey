@@ -29,7 +29,7 @@ pub fn Login(on_login: EventHandler<()>, on_create: EventHandler<()>) -> Element
             value: "new".to_string(),
         },
     ];
-    
+
     let mut vault = use_signal(String::new); // uuid of the selected vault
 
     rsx! {

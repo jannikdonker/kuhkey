@@ -19,7 +19,7 @@ pub fn PasswordInput(
                 value: "{value}",
                 oninput: move |e| oninput.call(e),
             }
-            
+
             button {
                 class: "text-xs font-semibold cursor-pointer",
                 r#type: "button", // so it doesnt submit the form
@@ -28,5 +28,5 @@ pub fn PasswordInput(
             }
 
         }
-    } 
+    }
 }

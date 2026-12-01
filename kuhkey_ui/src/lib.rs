@@ -2,15 +2,15 @@ mod components;
 mod images;
 pub mod shared;
 
+use components::create_vault::CreateVault;
 use components::home::Home;
 use components::login::Login;
 use dioxus::prelude::*;
-use components::create_vault::CreateVault;
 
 #[component]
 pub fn App() -> Element {
     let mut logged_in = use_signal(|| false);
-    let mut creating = use_signal(|| false); 
+    let mut creating = use_signal(|| false);
 
     rsx! {
         if logged_in() {

@@ -44,7 +44,7 @@ fn BackIcon() -> Element {
     }
 }
 
-// check mark ICON 
+// check mark ICON
 #[component]
 fn CheckIcon() -> Element {
     rsx! {
@@ -61,7 +61,6 @@ fn CheckIcon() -> Element {
         }
     }
 }
-
 
 #[component]
 pub fn CreateVault(on_back: EventHandler<()>) -> Element {
@@ -132,12 +131,12 @@ pub fn CreateVault(on_back: EventHandler<()>) -> Element {
                         show: shown() == 1,
                         on_toggel: move |_| {
                             if shown() == 1 {
-                                shown.set(0); 
+                                shown.set(0);
                             } else {
-                                shown.set(1); 
+                                shown.set(1);
                             }
                         },
-                    
+
                     }
                     div { class: "flex w-full items-center gap-2.5",
                         div { class: "flex flex-1 gap-1",
@@ -159,9 +158,9 @@ pub fn CreateVault(on_back: EventHandler<()>) -> Element {
                         show: shown() == 2,
                         on_toggel: move |_| {
                             if shown() == 2 {
-                                shown.set(0); 
+                                shown.set(0);
                             } else {
-                                shown.set(2); 
+                                shown.set(2);
                         }
                     },
                 }
