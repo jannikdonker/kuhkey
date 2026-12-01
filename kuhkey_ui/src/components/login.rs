@@ -1,45 +1,87 @@
+use crate::shared::Select;
 use dioxus::prelude::*;
+
+// label above a field
+#[component]
+fn FieldLabel(text: String) -> Element {
+    rsx! {
+        label { class: "text-xs font-medium uppercase tracking-wide text-neutral-600", "{text}" }
+    }
+}
 
 #[component]
 pub fn Login(on_login: EventHandler<()>) -> Element {
-    //let mut user = use_signal(String::new);
     let mut password = use_signal(String::new);
+    let mut show_password = use_signal(|| false);
+
+    let vaults = vec!["personal".to_string(), "work".to_string()]; // TODO: real vaults from kuhkey_core
+    let mut vault = use_signal(String::new);
 
     rsx! {
-        div { class: "min-h-screen bg-white dark:bg-[#242424] text-black dark:text-white flex items-center justify-center",
-        form {
-            class: "flex flex-col items-center gap-5 w-73 m-5",
-            onsubmit: move |evt| {
-                evt.prevent_default();
-                //TODO: kuhkey_core
-                on_login.call(());
-            },
-
+        div { class: "min-h-screen bg-cow-spots text-white flex flex-col items-center justify-center gap-6 p-5",
+            //logo & name
+            div { class: "flex items-center gap-4",
                 img {
-                    src: asset!("/assets/icon-accent-512.png"),
-                    class: "w-30 h-30 rounded flex items-center justify-center",
+                    src: crate::images::LOGO,
+                    class: "w-[70px] h-[70px] rounded-xl",
                     alt: "KuhKey logo",
                 }
-
-                h1 { class: "text-3xl tracking-tight",
+                h1 { class: "text-5xl tracking-tight",
                     span { class: "font-bold", "Kuh" }
-                    span { class: "font-semibold", "Key" }
+                    span { class: "font-normal", "Key" }
+                }
+            }
+
+            //card
+            form {
+                class: "flex w-[300px] flex-col items-start gap-3.5 bg-brand-white text-brand-ink shadow-[4px_4px_20px_5px_rgba(255,255,255,0.25)] p-6 rounded-[20px]",
+                onsubmit: move |evt| {
+                    evt.prevent_default();
+                    //TODO: kuhkey_core
+                    on_login.call(());
+                },
+
+                //title
+                div {
+                    h2 { class: "text-lg font-semibold", "Welcome back" }
+                    p { class: "text-xs text-neutral-600", "Unlock a vault to see your passwords." }
                 }
 
-                //TODO: vault drop down menu
+                //vault
+                div { class: "flex w-full flex-col gap-1.5",
+                    FieldLabel { text: "Vault" }
+                    Select {
+                        value: "{vault}",
+                        options: vaults.clone(),
+                        placeholder: "Select vault",
+                        onchange: move |e: FormEvent| vault.set(e.value()),
+                    }
+                }
 
-                input {
-                    class: "w-full px-3 py-2 bg-transparent border border-black dark:border-white rounded outline-none focus:border-[#FA8DAD]",
-                    r#type: "password",
-                    placeholder: "password",
-                    value: "{password}",
-                    oninput: move |e| password.set(e.value()),
+                //password
+                div { class: "flex w-full flex-col gap-1.5",
+                    FieldLabel { text: "Password" }
+                    div { class: "flex h-10 w-full items-center gap-2 border border-neutral-500 bg-neutral-100 px-3 rounded-xl focus-within:border-brand-udder-pink-hover",
+                        input {
+                            class: "flex-1 min-w-0 bg-transparent outline-none text-sm",
+                            r#type: if show_password() { "text" } else { "password" },
+                            placeholder: "Enter master password",
+                            value: "{password}",
+                            oninput: move |e| password.set(e.value()),
+                        }
+                        button {
+                            class: "text-xs font-semibold cursor-pointer",
+                            r#type: "button",
+                            onclick: move |_| show_password.toggle(),
+                            if show_password() { "Hide" } else { "Show" }
+                        }
+                    }
                 }
 
                 button {
-                    class: "w-full py-2 bg-[#F7A8B8] rounded hover:bg-[#FA8DAD] text-black cursor-pointer",
+                    class: "flex h-[42px] w-full justify-center items-center bg-brand-udder-pink hover:bg-brand-udder-pink-hover text-brand-ink font-semibold rounded-xl cursor-pointer",
                     r#type: "submit",
-                    "Login"
+                    "Log in"
                 }
             }
         }

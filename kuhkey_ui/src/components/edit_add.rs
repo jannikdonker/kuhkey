@@ -1,3 +1,4 @@
+use crate::shared::Button;
 use dioxus::prelude::*;
 use kuhkey_core::Entry;
 use kuhkey_core::generator::{MAXIMUM_PASSWORD_LENGTH, PasswordOptions, generate_password};
@@ -106,8 +107,7 @@ pub fn EditAdd(
             }
 
             div { class: "flex gap-3",
-                button {
-                    class: "px-2 py-1 border border-black dark:border-white rounded hover:border-[#FA8DAD] cursor-pointer",
+                Button {
                     onclick: move |_| {
                         let mut updated = entry.clone();
                         updated.set_name(&name.read());
@@ -119,8 +119,7 @@ pub fn EditAdd(
                     },
                     "Save"
                 }
-                button {
-                    class: "px-2 py-1 border border-black dark:border-white rounded hover:border-[#FA8DAD] cursor-pointer",
+                Button {
                     onclick: move |_| {
                         //TODO: Delete password placeholder incase of new password
                         on_cancel.call(());

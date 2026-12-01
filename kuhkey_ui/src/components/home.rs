@@ -1,4 +1,5 @@
 use super::edit_add::EditAdd;
+use crate::shared::{Button, Input};
 use dioxus::prelude::*;
 use kuhkey_core::Entry;
 
@@ -29,6 +30,78 @@ fn mock_entries() -> Vec<Entry> {
             "uni",
             "s3cret!pass",
             "Student portal",
+        ),
+        e("github.com", "yoshi-dev", "GitHub", "muh-1234", ""),
+        e(
+            "mail.example.com",
+            "yoshi.kuh@example.com",
+            "Email",
+            "grass-is-green",
+            "",
+        ),
+        e(
+            "bank.example.de",
+            "DE-4471-2093",
+            "Bank",
+            "milk&cookies!",
+            "",
+        ),
+        e(
+            "netflix.com",
+            "moovie.night@example.com",
+            "Netflix",
+            "Moo!Flix#2026",
+            "",
+        ),
+        e(
+            "spotify.com",
+            "cowbell_beats",
+            "Spotify",
+            "cowbell-4ever",
+            "",
+        ),
+        e(
+            "amazon.de",
+            "hay.shopper@example.de",
+            "Amazon",
+            "Hay$Bale_77",
+            "",
+        ),
+        e(
+            "discord.com",
+            "UdderChaos#0420",
+            "Discord",
+            "udder.chaos.9",
+            "",
+        ),
+        e(
+            "store.steampowered.com",
+            "pasture_gamer",
+            "Steam",
+            "pasture-gamer-42",
+            "",
+        ),
+        e("reddit.com", "u/holy_cow_99", "Reddit", "r/cows<3moo", ""),
+        e(
+            "accounts.google.com",
+            "grazing.field@gmail.example",
+            "Google",
+            "Gr4zing!Field",
+            "",
+        ),
+        e(
+            "portal.uni.example.de",
+            "s1234567@uni.example.de",
+            "University Portal",
+            "semester_Kuh_WS26",
+            "",
+        ),
+        e(
+            "a-very-long-subdomain.for-layout-testing.example.com",
+            "a.very.long.username.for.layout.testing@example.com",
+            "Very Long Name For Testing",
+            "xK9#mP2$vL7@qR4!nB8&wT5^zF3*hJ6",
+            "",
         ),
     ]
 }
@@ -82,12 +155,11 @@ pub fn Home(on_logout: EventHandler<()>) -> Element {
             div { class: "w-64 shrink-0 flex flex-col gap-3",
                 aside { class: "flex-1 min-h-0 flex flex-col gap-3 border border-black dark:border-white rounded-xl p-3",                    //search & add-button
                     div { class: "flex items-stretch gap-3",
-                        input {
-                            class: "w-full px-3 py-2 bg-transparent border border-black dark:border-white rounded outline-none focus:border-[#FA8DAD]",
-                            r#type: "search",
+                        Input {
+                            input_type: "search",
                             placeholder: "🔍︎ Search",
                             value: "{search}",
-                            oninput: move |e| search.set(e.value()),
+                            oninput: move |e: FormEvent| search.set(e.value()),
                         }
                         button {
                             class: "px-3 flex items-center justify-center bg-[#F7A8B8] rounded hover:bg-[#FA8DAD] text-black cursor-pointer",
@@ -139,8 +211,8 @@ pub fn Home(on_logout: EventHandler<()>) -> Element {
                         }
 
                         //edit button
-                        button {
-                            class: "ml-auto self-start px-2 py-1 border border-black dark:border-white rounded hover:border-[#FA8DAD] cursor-pointer",
+                        Button {
+                            class: "ml-auto self-start",
                             onclick: move |_| editing.set(Some(selected())),
                             "edit"
                         }
@@ -152,8 +224,7 @@ pub fn Home(on_logout: EventHandler<()>) -> Element {
                         {
                             let username = entry.get_username().to_owned();
                             rsx! {
-                                button {
-                                    class: "px-2 py-1 border border-black dark:border-white rounded hover:border-[#FA8DAD] cursor-pointer",
+                                Button {
                                     onclick: move |_| copy_to_clipboard(&username),
                                     "⧉"
                                 }
@@ -170,8 +241,7 @@ pub fn Home(on_logout: EventHandler<()>) -> Element {
                                 "••••••••••"
                             }
                         }
-                        button {
-                            class: "px-2 py-1 border border-black dark:border-white rounded hover:border-[#FA8DAD] cursor-pointer",
+                        Button {
                             onclick: move |_| show_password.toggle(),
                             //TODO: Icon for hide and show
                             if show_password() { "hide" } else { "show" }
@@ -179,8 +249,7 @@ pub fn Home(on_logout: EventHandler<()>) -> Element {
                         {
                             let password = entry.get_password().to_owned();
                             rsx! {
-                                button {
-                                    class: "px-2 py-1 border border-black dark:border-white rounded hover:border-[#FA8DAD] cursor-pointer",
+                                Button {
                                     onclick: move |_| copy_to_clipboard(&password),
                                     "⧉"
                                 }
