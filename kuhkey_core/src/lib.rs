@@ -26,9 +26,9 @@ const NONCE_LEN: usize = 24; // 24 for XChaCha20 (12 for AES-GCM)
 const SALT_LEN: usize = 16; // 16 for Argon2
 const KEY_LEN: usize = 32;
 
-/// MAGIC_BYTES + VERSION + UUID + NONCE + SALT + KdFParams + Timestamps + name length (u8).
+/// MAGIC_BYTES + VERSION + UUID + NONCE + SALT + KdFParams + Timestamps + name length (u8) + entries count.
 /// The variable-length vault name follows directly after.
-const HEADER_FIXED_LEN: usize = 4 + 4 + 16 + NONCE_LEN + SALT_LEN + 12 + 3 * 8 + 1;
+const HEADER_FIXED_LEN: usize = 4 + 4 + 16 + NONCE_LEN + SALT_LEN + 12 + 3 * 8 + 1 + 4;
 
 /// The name length is stored as a u8
 const MAX_VAULT_NAME_LEN: usize = u8::MAX as usize;
@@ -299,7 +299,7 @@ impl KdfParams {
     }
 }
 
-// Bytes: 4 + 4 + 16 + 24 + 16 + 12 + 1 + 3 * 8 = 101, followed by 0..=255 bytes of name
+// Bytes: 4 + 4 + 16 + 24 + 16 + 12 + 1 + 3 * 8 +4 = 105, followed by 0..=255 bytes of name
 // The header is stored in plaintext (but authenticated), so the name is readable without the password.
 #[derive(Clone)]
 pub struct VaultHeader {
@@ -312,6 +312,7 @@ pub struct VaultHeader {
     created: u64,
     modified: u64,
     last_used: u64,
+    entries_count: u32,
     name: String, // u8 length prefix + utf-8 bytes
 }
 
@@ -336,6 +337,7 @@ impl VaultHeader {
             created: current_timestamp_secs(),
             modified: current_timestamp_secs(),
             last_used: 0,
+            entries_count: 0,
             name: name.to_owned(),
         })
     }
@@ -370,6 +372,10 @@ impl VaultHeader {
         systemtime_from_timestamp(self.last_used)
     }
 
+    pub fn get_entries_count(&self) -> u32 {
+        self.entries_count
+    }
+
     /// Set the vault name. (Max length is 255 chars)
     pub fn set_name(&mut self, name: &str) -> Result<()> {
         if name.len() > MAX_VAULT_NAME_LEN {
@@ -402,6 +408,7 @@ impl VaultHeader {
         bytes.extend_from_slice(&self.created.to_le_bytes());
         bytes.extend_from_slice(&self.modified.to_le_bytes());
         bytes.extend_from_slice(&self.last_used.to_le_bytes());
+        bytes.extend_from_slice(&self.entries_count.to_le_bytes());
         bytes.push(name_len);
         bytes.extend_from_slice(self.name.as_bytes());
         bytes
@@ -423,6 +430,7 @@ impl VaultHeader {
         let (created, fixed) = fixed.split_first_chunk::<8>().unwrap();
         let (modified, fixed) = fixed.split_first_chunk::<8>().unwrap();
         let (last_used, fixed) = fixed.split_first_chunk::<8>().unwrap();
+        let (entries_count, fixed) = fixed.split_first_chunk::<4>().unwrap();
         let (name_len, _) = fixed.split_first_chunk::<1>().unwrap();
 
         if *magic != MAGIC_BYTES {
@@ -461,6 +469,7 @@ impl VaultHeader {
             created: u64::from_le_bytes(*created),
             modified: u64::from_le_bytes(*modified),
             last_used: u64::from_le_bytes(*last_used),
+            entries_count: u32::from_le_bytes(*entries_count),
             name,
         };
         Ok((header, payload))
@@ -492,6 +501,11 @@ impl VaultLocked {
     /// Return a mutable reference to the vault header.
     pub fn get_header_mut(&mut self) -> &mut VaultHeader {
         &mut self.header
+    }
+
+    /// Returns the number of entries stored in the header.
+    pub fn get_entries_count(&self) -> u32 {
+        self.header.entries_count
     }
 
     /// Serializes the locked vault (header followed by encrypted payload) into bytes.
@@ -657,6 +671,7 @@ impl VaultUnlocked {
     pub fn lock(&self, password: &str) -> Result<VaultLocked> {
         // Keep id, name and kdf params of the vault, only salt and nonce are renewed
         let mut header = self.header.clone();
+        header.entries_count = self.entries.len() as u32;
         getrandom::fill(&mut header.salt)?;
         getrandom::fill(&mut header.nonce)?;
 
@@ -732,8 +747,62 @@ mod tests {
             created: current_timestamp_secs(),
             modified: current_timestamp_secs(),
             last_used: 0,
+            entries_count: 67,
             name: "Personal".to_owned(),
         }
+    }
+
+    #[test]
+    fn header_entries_count_survives_roundtrip() {
+        let h = header(); // starts at 67
+        let (r, _) = VaultHeader::from_bytes(&h.to_bytes()).unwrap();
+        assert_eq!(r.get_entries_count(), 67);
+    }
+
+    #[test]
+    fn header_new_starts_with_zero_entries_count() {
+        let h = VaultHeader::new("Personal", KdfParams::default()).unwrap();
+        assert_eq!(h.get_entries_count(), 0);
+    }
+
+    #[test]
+    fn lock_writes_entries_count() {
+        // unlocked_vault() has 2 entries, its header starts at 67
+        let locked = unlocked_vault().lock("master").unwrap();
+        assert_eq!(locked.get_entries_count(), 2);
+        assert_eq!(locked.get_header().get_entries_count(), 2);
+    }
+
+    #[test]
+    fn lock_updates_entries_count_after_add_and_remove() {
+        let mut v = unlocked_vault();
+        v.add_entry(Entry::new("GitHub", "pw", "", "", ""));
+        assert_eq!(v.lock("master").unwrap().get_entries_count(), 3);
+
+        let id = *v.get_entries()[0].get_id();
+        v.remove_entry(&id).unwrap();
+        assert_eq!(v.lock("master").unwrap().get_entries_count(), 2);
+    }
+
+    #[test]
+    fn lock_writes_zero_entries_count_for_empty_vault() {
+        let mut v = unlocked_vault();
+        v.entries.clear();
+        assert_eq!(v.lock("master").unwrap().get_entries_count(), 0);
+    }
+
+    #[test]
+    fn entries_count_survives_disk_format() {
+        let bytes = unlocked_vault().lock("master").unwrap().to_bytes();
+        let locked = VaultLocked::from_bytes(&bytes).unwrap();
+        assert_eq!(locked.get_entries_count(), 2);
+    }
+
+    #[test]
+    fn unlock_rejects_modified_entries_count() {
+        let mut locked = unlocked_vault().lock("master").unwrap();
+        locked.header.entries_count = 99;
+        assert!(locked.unlock("master").is_err());
     }
 
     #[test]
