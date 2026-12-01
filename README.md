@@ -1,8 +1,7 @@
 <div align="center">
 
 <h1>
-  <img src="assets/icons/icon-light.svg" alt="KuhKey logo" width="72" align="center">
-  KuhKey
+<a href="https://kuhkey.de"><img src="https://kuhkey.de/logo.php" alt="KuhKey logo" width="72" align="absmiddle"></a> KuhKey
 </h1>
 
 **A zero-knowledge, self-hosted password manager written in Rust.**
