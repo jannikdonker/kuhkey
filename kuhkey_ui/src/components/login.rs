@@ -1,4 +1,4 @@
-use crate::shared::Select;
+use crate::shared::{Select, SelectOption};
 use dioxus::prelude::*;
 
 // label above a field
@@ -14,8 +14,18 @@ pub fn Login(on_login: EventHandler<()>) -> Element {
     let mut password = use_signal(String::new);
     let mut show_password = use_signal(|| false);
 
-    let vaults = vec!["personal".to_string(), "work".to_string()]; // TODO: real vaults from kuhkey_core
-    let mut vault = use_signal(String::new);
+    // TODO: real vaults from kuhkey_core (VaultHeader::get_name / get_id)
+    let vaults = vec![
+        SelectOption {
+            label: "personal".to_string(),
+            value: "3f6c2a8e-1b4d-4c9a-9e2f-7d5b8a1c0e42".to_string(),
+        },
+        SelectOption {
+            label: "work".to_string(),
+            value: "a91d7e40-5c2b-4f8e-b3a6-2e9c4d7f1b05".to_string(),
+        },
+    ];
+    let mut vault = use_signal(String::new); // uuid of the selected vault
 
     rsx! {
         div { class: "min-h-screen bg-cow-spots text-white flex flex-col items-center justify-center gap-6 p-5",
