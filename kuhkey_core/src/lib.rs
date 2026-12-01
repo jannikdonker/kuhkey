@@ -669,8 +669,9 @@ impl VaultUnlocked {
     /// Returns None if the entry is not in the vault.
     pub fn remove_entry(&mut self, id: &Uuid) -> Option<Entry> {
         let index = self.entries.iter().position(|e| e.get_id() == id)?;
+        let entry = self.entries.remove(index);
         self.header.entries_count = self.entries.len() as u32;
-        Some(self.entries.remove(index))
+        Some(entry)
     }
 
     /// Encrypts the entries into a new locked vault.
