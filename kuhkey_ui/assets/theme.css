@@ -1,24 +1,33 @@
-/* shared design for desktop + ext */
 @theme static {
-  --color-bg: #242424;
-  --color-surface: #2f2f2f;
-  --color-surface-hover: #383838;
-  --color-line: rgba(255, 255, 255, 0.08);
-  --color-fg: rgba(255, 255, 255, 0.87);
-  --color-fg-muted: rgba(255, 255, 255, 0.6);
-  --color-accent: #6C2E1F;
-  --color-on-accent: #ffffff;
-
   /* figma colors */
   --color-brand-white: #FFF;
   --color-brand-udder-pink: #F7A8B8;
-  --color-brand-udder-pink-hover: #FA8DAD; 
+  --color-brand-udder-pink-hover: #FA8DAD;
   --color-brand-ink: #161616;
+  --color-brand-dark: #242424;
   --color-neutral-100: #F4F4F4;
   --color-neutral-500: #737373;
   --color-neutral-600: #525252;
+  --color-error: #FB2C36;
 
+  /* light mode, dark mode values are set below */
+  --color-page: #FFF; /* bg-page: app background */
+  --color-fg: #000; /* text-fg: text */
+  --color-line: #000; /* border-line: borders */
+
+  --shadow-card: 4px 4px 20px 5px rgba(255, 255, 255, 0.25);
   --radius-box: 8px;
+}
+
+/* dark mode (same switch as tailwind's dark:) */
+@layer base {
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --color-page: var(--color-brand-dark);
+      --color-fg: #FFF;
+      --color-line: #FFF;
+    }
+  }
 }
 
 /* cow spots background */
@@ -35,11 +44,11 @@ input[type="search"]::-webkit-search-cancel-button {
   width: 1em;
   height: 1em;
   cursor: pointer;
-  background-color: #f7a8b8;
+  background-color: var(--color-brand-udder-pink);
   -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M5 5l14 14M19 5L5 19' stroke='black' stroke-width='4.5'/%3E%3C/svg%3E")
     center / contain no-repeat;
 }
 
 input[type="search"]::-webkit-search-cancel-button:hover {
-  background-color: #fa8dad;
+  background-color: var(--color-brand-udder-pink-hover);
 }

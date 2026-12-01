@@ -150,10 +150,10 @@ pub fn Home(on_logout: EventHandler<()>) -> Element {
     }
 
     rsx! {
-        div { class: "h-screen bg-white dark:bg-[#242424] text-black dark:text-white flex gap-4 p-4",
+        div { class: "h-screen bg-page text-fg flex gap-4 p-4",
             //left: search & entry list
             div { class: "w-64 shrink-0 flex flex-col gap-3",
-                aside { class: "flex-1 min-h-0 flex flex-col gap-3 border border-black dark:border-white rounded-xl p-3",                    //search & add-button
+                aside { class: "flex-1 min-h-0 flex flex-col gap-3 border border-line rounded-xl p-3",                    //search & add-button
                     div { class: "flex items-stretch gap-3",
                         Input {
                             input_type: "search",
@@ -162,7 +162,7 @@ pub fn Home(on_logout: EventHandler<()>) -> Element {
                             oninput: move |e: FormEvent| search.set(e.value()),
                         }
                         button {
-                            class: "px-3 flex items-center justify-center bg-[#F7A8B8] rounded hover:bg-[#FA8DAD] text-black cursor-pointer",
+                            class: "px-3 flex items-center justify-center bg-brand-udder-pink rounded hover:bg-brand-udder-pink-hover text-brand-ink cursor-pointer",
                             onclick: move |_| editing.set(Some(selected())),
                             "✚"
                         }
@@ -174,9 +174,9 @@ pub fn Home(on_logout: EventHandler<()>) -> Element {
                             button {
                                 key: "{idx}",
                                 class: if idx == selected() {
-                                    "text-left px-3 py-2 border border-[#FA8DAD] rounded-lg cursor-pointer"
+                                    "text-left px-3 py-2 border border-brand-udder-pink-hover rounded-lg cursor-pointer"
                                 } else {
-                                    "text-left px-3 py-2 border border-black dark:border-white rounded-lg hover:border-[#FA8DAD] cursor-pointer"
+                                    "text-left px-3 py-2 border border-line rounded-lg hover:border-brand-udder-pink-hover cursor-pointer"
                                 },
                                 onclick: move |_| {
                                     selected.set(idx);
@@ -190,7 +190,7 @@ pub fn Home(on_logout: EventHandler<()>) -> Element {
                 }
                 //Logout button
                 button {
-                    class: "w-full py-2 bg-[#F7A8B8] hover:bg-[#FA8DAD] text-black rounded-xl cursor-pointer",
+                    class: "w-full py-2 bg-brand-udder-pink hover:bg-brand-udder-pink-hover text-brand-ink rounded-xl cursor-pointer",
                     onclick: move |_| on_logout.call(()),
                     "Logout"
                 }
@@ -202,7 +202,7 @@ pub fn Home(on_logout: EventHandler<()>) -> Element {
                     //header: logo & name & website
                     div { class: "flex items-center gap-5",
                         //TODO: logo
-                        div { class: "w-20 h-20 border-2 border-black dark:border-white rounded-xl flex items-center justify-center",
+                        div { class: "w-20 h-20 border-2 border-line rounded-xl flex items-center justify-center",
                             "logo"
                         }
                         div {
@@ -220,7 +220,7 @@ pub fn Home(on_logout: EventHandler<()>) -> Element {
 
                     //username
                     div { class: "flex items-center gap-3",
-                        div { class: "flex-1 px-3 py-2 border-b border-black dark:border-white", "{entry.get_username()}" }
+                        div { class: "flex-1 px-3 py-2 border-b border-line", "{entry.get_username()}" }
                         {
                             let username = entry.get_username().to_owned();
                             rsx! {
@@ -234,7 +234,7 @@ pub fn Home(on_logout: EventHandler<()>) -> Element {
 
                     //password
                     div { class: "flex items-center gap-3",
-                        div { class: "flex-1 px-3 py-2 border-b border-black dark:border-white",
+                        div { class: "flex-1 px-3 py-2 border-b border-line",
                             if show_password() {
                                 "{entry.get_password()}"
                             } else {
@@ -260,7 +260,7 @@ pub fn Home(on_logout: EventHandler<()>) -> Element {
                     //notes
                     div { class: "flex flex-col gap-1",
                         label { class: "text-sm opacity-70", "Notes" }
-                        div { class: "min-h-24 px-3 py-2 border border-black dark:border-white rounded-xl whitespace-pre-wrap",
+                        div { class: "min-h-24 px-3 py-2 border border-line rounded-xl whitespace-pre-wrap",
                             "{entry.get_notes()}"
                         }
                     }

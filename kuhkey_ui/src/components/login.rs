@@ -28,7 +28,7 @@ pub fn Login(on_login: EventHandler<()>) -> Element {
     let mut vault = use_signal(String::new); // uuid of the selected vault
 
     rsx! {
-        div { class: "min-h-screen bg-cow-spots text-white flex flex-col items-center justify-center gap-6 p-5",
+        div { class: "min-h-screen bg-cow-spots text-brand-white flex flex-col items-center justify-center gap-6 p-5",
             //logo & name
             div { class: "flex items-center gap-4",
                 img {
@@ -44,7 +44,7 @@ pub fn Login(on_login: EventHandler<()>) -> Element {
 
             //card
             form {
-                class: "flex w-[300px] flex-col items-start gap-3.5 bg-brand-white text-brand-ink shadow-[4px_4px_20px_5px_rgba(255,255,255,0.25)] p-6 rounded-[20px]",
+                class: "flex w-[300px] flex-col items-start gap-3.5 bg-brand-white text-brand-ink shadow-card p-6 rounded-[20px]",
                 onsubmit: move |evt| {
                     evt.prevent_default();
                     //TODO: kuhkey_core
@@ -91,7 +91,7 @@ pub fn Login(on_login: EventHandler<()>) -> Element {
                 button {
                     class: "flex h-[42px] w-full justify-center items-center bg-brand-udder-pink hover:bg-brand-udder-pink-hover text-brand-ink font-semibold rounded-xl cursor-pointer",
                     r#type: "submit",
-                    "Log in"
+                    "Unlock"
                 }
             }
         }

@@ -9,7 +9,7 @@ pub fn Button(
 ) -> Element {
     rsx! {
         button {
-            class: "px-2 py-1 border border-black dark:border-white rounded hover:border-[#FA8DAD] cursor-pointer {class}",
+            class: "px-2 py-1 border border-line rounded hover:border-brand-udder-pink-hover cursor-pointer {class}",
             onclick: move |e| onclick.call(e),
             {children}
         }
