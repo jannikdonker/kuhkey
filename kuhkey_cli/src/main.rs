@@ -1,15 +1,16 @@
 use std::{
     env,
     ffi::OsString,
+    fs,
     io::{IsTerminal, stdin},
 };
 
-use anyhow::bail;
+use anyhow::{Context, bail};
 use clap::{Parser, Subcommand, ValueEnum};
 use cli_clipboard::ClipboardProvider;
 use colored::Colorize;
 use kuhkey_core::{
-    VaultUnlocked,
+    APP_ID, VaultLocked, VaultUnlocked,
     generator::{PasswordOptions, UsernameOptions, WordCase, generate_password, generate_username},
 };
 use zeroize::Zeroizing;
@@ -46,6 +47,9 @@ struct Cli {
 enum Commands {
     /// Create a new KuhKey Vault
     Create,
+
+    /// List all available Vaults
+    List,
 
     /// Unlock your vault
     Unlock,
@@ -146,6 +150,7 @@ fn main() -> anyhow::Result<()> {
 
     match &cli.commands {
         Commands::Create => cli_create_vault()?,
+        Commands::List => cli_list_vaults()?,
         Commands::Unlock => cli_unlock()?,
         Commands::Add {
             identifier,
@@ -268,6 +273,35 @@ fn cli_create_vault() -> anyhow::Result<()> {
     let vault = VaultUnlocked::new(&name)?;
     let vault_locked = vault.lock(&password)?;
     vault_locked.write_to_disk(None)?;
+
+    Ok(())
+}
+
+fn cli_list_vaults() -> anyhow::Result<()> {
+    let data_dir = dirs::data_dir().context("Could not find data directory")?;
+    let vaults_dir = data_dir.join(APP_ID);
+
+    if !vaults_dir.exists() {
+        println!("No vaults found.");
+        return Ok(());
+    }
+
+    let mut vaults = Vec::new();
+    for entry in fs::read_dir(&vaults_dir)? {
+        let path = entry?.path();
+        if path.is_file() && path.extension().is_some_and(|ext| ext == "barn") {
+            vaults.push(VaultLocked::read_from_disk(&path)?);
+        }
+    }
+
+    if vaults.is_empty() {
+        println!("No vaults found.");
+        return Ok(());
+    }
+
+    for vault in vaults {
+        println!("{} ({})", vault.get_name(), vault.get_id());
+    }
 
     Ok(())
 }
