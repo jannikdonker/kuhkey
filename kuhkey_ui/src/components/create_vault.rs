@@ -1,4 +1,4 @@
-use crate::shared::{FieldLable, Input, PasswordInput};
+use crate::shared::{BackIcon, CheckIcon, FieldLable, Input, PasswordInput};
 use dioxus::prelude::*;
 
 // text next to the bar
@@ -22,43 +22,6 @@ fn bar_class(piece: i32, points: i32) -> String {
         "h-1 flex-1 rounded-[2px] bg-success".to_string()
     } else {
         "h-1 flex-1 rounded-[2px] bg-error".to_string()
-    }
-}
-
-// arrow left ICON
-#[component]
-fn BackIcon() -> Element {
-    rsx! {
-        svg {
-            width: "16",
-            height: "16",
-            view_box: "0 0 16 16",
-            fill: "none",
-            stroke: "currentColor",
-            stroke_width: "1.33333",
-            stroke_linecap: "round",
-            stroke_linejoin: "round",
-            path { d: "M8 12.6667L3.33333 8L8 3.33333" }
-            path { d: "M12.6667 8H3.33333" }
-        }
-    }
-}
-
-// check mark ICON
-#[component]
-fn CheckIcon() -> Element {
-    rsx! {
-        svg {
-            width: "16",
-            height: "16",
-            view_box: "0 0 16 16",
-            fill: "none",
-            stroke: "currentColor",
-            stroke_width: "1.33333",
-            stroke_linecap: "round",
-            stroke_linejoin: "round",
-            path { d: "M13.3333 4L6 11.3333L2.66667 8" }
-        }
     }
 }
 
