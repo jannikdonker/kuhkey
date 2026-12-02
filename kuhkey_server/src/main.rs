@@ -24,8 +24,6 @@ fn string_has_illegal_chars(input: &str) -> anyhow::Result<()> {
     }
 }
 
-// dcsG0in0d8yDzB7Rcq9Mq3L4KyZkfqUw0Wj6UoJT3Qw
-
 impl KuhKeyClient {
     /// Create a new KuhKey Client
     pub fn new() -> Self {
@@ -80,8 +78,6 @@ impl KuhKeyClient {
 
     /// Request a user
     pub async fn get_user(&self) -> anyhow::Result<UserAccount> {
-        println!("Making request with: {}", self.auth_token);
-
         let user_account: UserAccount = self
             .client
             .get(format!("{BASE_URL}/get_user"))
