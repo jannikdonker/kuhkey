@@ -142,18 +142,11 @@ impl KuhKeyClient {
     }
 
     /// Request all the vaults from a user
-    pub async fn get_all_vaults_from_user(
-        &self,
-        user_name: impl Into<String>,
-    ) -> anyhow::Result<Vec<VaultNameIdPair>> {
-        let user_name = user_name.into();
-
-        string_has_illegal_chars(&user_name)?;
-
+    pub async fn get_all_vaults_from_user(&self) -> anyhow::Result<Vec<VaultNameIdPair>> {
         let vaults_from_user: Vec<VaultNameIdPair> = self
             .client
             .get(format!("{BASE_URL}/get_all_vaults_from_user"))
-            .json(&user_name)
+            .bearer_auth(&self.auth_token)
             .send()
             .await?
             .error_for_status()?
@@ -164,14 +157,10 @@ impl KuhKeyClient {
     }
 
     /// Delete a user
-    pub async fn delete_user(&self, user_name: impl Into<String>) -> anyhow::Result<()> {
-        let user_name = user_name.into();
-
-        string_has_illegal_chars(&user_name)?;
-
+    pub async fn delete_user(&self) -> anyhow::Result<()> {
         self.client
             .post(format!("{BASE_URL}/delete_user"))
-            .json(&user_name)
+            .bearer_auth(&self.auth_token)
             .send()
             .await?
             .error_for_status()?;
@@ -180,20 +169,15 @@ impl KuhKeyClient {
     }
 
     /// Delete a vault from a user by passing the vault id
-    pub async fn delete_vault(
-        &self,
-        user_name: impl Into<String>,
-        vault_id: impl Into<String>,
-    ) -> anyhow::Result<()> {
-        let user_name = user_name.into();
+    pub async fn delete_vault(&self, vault_id: impl Into<String>) -> anyhow::Result<()> {
         let vault_id = vault_id.into();
 
-        string_has_illegal_chars(&user_name)?;
         string_has_illegal_chars(&vault_id)?;
 
         self.client
             .post(format!("{BASE_URL}/delete_vault"))
-            .json(&(&user_name, &vault_id))
+            .bearer_auth(&self.auth_token)
+            .json(&vault_id)
             .send()
             .await?
             .error_for_status()?;
@@ -202,20 +186,15 @@ impl KuhKeyClient {
     }
 
     /// Change the username of a user
-    pub async fn change_user_name(
-        &self,
-        current_name: impl Into<String>,
-        new_name: impl Into<String>,
-    ) -> anyhow::Result<()> {
-        let current_name = current_name.into();
+    pub async fn change_user_name(&self, new_name: impl Into<String>) -> anyhow::Result<()> {
         let new_name = new_name.into();
 
-        string_has_illegal_chars(&current_name)?;
         string_has_illegal_chars(&new_name)?;
 
         self.client
             .post(format!("{BASE_URL}/change_user_name"))
-            .json(&(&current_name, &new_name))
+            .bearer_auth(&self.auth_token)
+            .json(&new_name)
             .send()
             .await?
             .error_for_status()?;
@@ -226,18 +205,14 @@ impl KuhKeyClient {
     /// Returns true if either the client or the server needs to sync with each other
     ///
     /// Note: This function does not care which of the two is out of sync!
-    pub async fn is_sync_needed(
-        &self,
-        user_name: impl Into<String>,
-        vault: VaultLocked,
-    ) -> anyhow::Result<bool> {
+    pub async fn is_sync_needed(&self, vault: VaultLocked) -> anyhow::Result<bool> {
         let vault_header = vault.get_header();
 
         let sync_needed: bool = self
             .client
             .get(format!("{BASE_URL}/is_sync_needed"))
+            .bearer_auth(&self.auth_token)
             .json(&(
-                &user_name.into(),
                 &vault_header.get_id().to_string(),
                 &vault_header.get_modified(),
             ))
@@ -261,16 +236,13 @@ impl KuhKeyClient {
     /// # Note
     /// If the vault does not exist on the server yet, the server stores the client's vault
     /// and returns it.
-    pub async fn sync_vault(
-        &self,
-        user_name: impl Into<String>,
-        vault: VaultLocked,
-    ) -> anyhow::Result<VaultLocked> {
+    pub async fn sync_vault(&self, vault: VaultLocked) -> anyhow::Result<VaultLocked> {
         let vault_bytes = vault.to_bytes();
         let synced_vault: Vec<u8> = self
             .client
             .post(format!("{BASE_URL}/sync_vault"))
-            .json(&(&user_name.into(), &vault_bytes))
+            .bearer_auth(&self.auth_token)
+            .json(&vault_bytes)
             .send()
             .await?
             .error_for_status()?
@@ -355,47 +327,25 @@ async fn main() -> anyhow::Result<()> {
                 println!("Got user vault: {}", user_vault.get_name());
             }
             "6" => {
-                println!("Which user?");
-                let mut name_buffer = String::new();
-                std::io::stdin().read_line(&mut name_buffer).unwrap();
-
-                let all_user_vaults = client
-                    .get_all_vaults_from_user(name_buffer.trim())
-                    .await
-                    .unwrap();
+                let all_user_vaults = client.get_all_vaults_from_user().await.unwrap();
                 println!("Got all user vaults: {all_user_vaults:?}");
             }
             "7" => {
-                println!("Which user?");
-                let mut name_buffer = String::new();
-                std::io::stdin().read_line(&mut name_buffer).unwrap();
-                client.delete_user(name_buffer.trim()).await?;
+                client.delete_user().await?;
             }
             "8" => {
-                println!("Which user?");
-                let mut name_buffer = String::new();
-                std::io::stdin().read_line(&mut name_buffer).unwrap();
-
                 println!("Which vault?");
                 let mut vault_buffer = String::new();
                 std::io::stdin().read_line(&mut vault_buffer).unwrap();
 
-                client
-                    .delete_vault(name_buffer.trim(), vault_buffer.trim())
-                    .await?;
+                client.delete_vault(vault_buffer.trim()).await?;
             }
             "9" => {
-                println!("Current username");
-                let mut current_buffer = String::new();
-                std::io::stdin().read_line(&mut current_buffer).unwrap();
-
                 println!("New username");
                 let mut new_buffer = String::new();
                 std::io::stdin().read_line(&mut new_buffer).unwrap();
 
-                client
-                    .change_user_name(current_buffer.trim(), new_buffer.trim())
-                    .await?;
+                client.change_user_name(new_buffer.trim()).await?;
             }
             "q" => break,
             _ => {

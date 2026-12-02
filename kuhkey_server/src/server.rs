@@ -273,14 +273,9 @@ async fn db_get_user_vault_with_name(
 
 /// GET /api/v1/get_all_vaults_from_user
 async fn db_get_all_vaults_from_user(
-    State(state): State<AppState>,
-    Json(username): Json<String>,
+    auth: AuthUser,
 ) -> Result<Json<Vec<VaultNameIdPair>>, StatusCode> {
-    let user_id = db_get_user_id(State(state), &username)
-        .await
-        .map_err(|_| StatusCode::NOT_FOUND)?;
-
-    let vault_path = PathBuf::from(BASE_VAULT_PATH).join(&user_id);
+    let vault_path = PathBuf::from(BASE_VAULT_PATH).join(&auth.user_id);
     let mut entries = tokio::fs::read_dir(&vault_path)
         .await
         .map_err(|_| StatusCode::NOT_FOUND)?;
@@ -322,21 +317,17 @@ async fn db_get_all_vaults_from_user(
 
 /// POST /api/v1/delete_user
 async fn db_delete_user(
+    auth: AuthUser,
     State(state): State<AppState>,
-    Json(username): Json<String>,
 ) -> Result<StatusCode, StatusCode> {
-    let user_id = db_get_user_id(State(state.clone()), &username)
-        .await
-        .map_err(|_| StatusCode::NOT_FOUND)?;
-
-    let vault_path = PathBuf::from(BASE_VAULT_PATH).join(&user_id);
+    let vault_path = PathBuf::from(BASE_VAULT_PATH).join(&auth.user_id);
 
     tokio::fs::remove_dir_all(&vault_path)
         .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
     let conn = state.connection.lock().unwrap();
-    conn.execute("DELETE FROM user WHERE name = ?1;", (&username,))
+    conn.execute("DELETE FROM user WHERE id = ?1;", (&auth.user_id,))
         .unwrap();
 
     Ok(StatusCode::NO_CONTENT)
@@ -344,17 +335,13 @@ async fn db_delete_user(
 
 /// POST /api/v1/delete_vault
 async fn db_delete_vault(
-    State(state): State<AppState>,
-    Json((username, vault_id)): Json<(String, String)>,
+    auth: AuthUser,
+    Json(vault_id): Json<String>,
 ) -> Result<StatusCode, StatusCode> {
-    let user_id = db_get_user_id(State(state), &username)
-        .await
-        .map_err(|_| StatusCode::NOT_FOUND)?;
-
-    let vault_name = format!("{vault_id}.{FILE_EXTENSION}");
+    let vault_path = format!("{vault_id}.{FILE_EXTENSION}");
     let vault_path = PathBuf::from(BASE_VAULT_PATH)
-        .join(&user_id)
-        .join(&vault_name);
+        .join(&auth.user_id)
+        .join(&vault_path);
 
     if !vault_path.exists() {
         return Err(StatusCode::NOT_FOUND);
@@ -369,14 +356,15 @@ async fn db_delete_vault(
 
 /// POST /api/v1/change_user_name
 async fn db_change_user_name(
+    auth: AuthUser,
     State(state): State<AppState>,
-    Json((current_name, new_name)): Json<(String, String)>,
+    Json(new_name): Json<String>,
 ) -> Result<StatusCode, StatusCode> {
     let conn = state.connection.lock().unwrap();
 
     conn.execute(
-        "UPDATE user SET name = ?1 WHERE name = ?2;",
-        (&new_name, &current_name),
+        "UPDATE user SET name = ?1 WHERE id = ?2;",
+        (&new_name, &auth.user_id),
     )
     .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
@@ -385,15 +373,11 @@ async fn db_change_user_name(
 
 /// GET /api/v1/is_sync_needed
 async fn db_is_sync_needed(
-    State(state): State<AppState>,
-    Json((username, vault_id, vault_modified)): Json<(String, String, SystemTime)>,
+    auth: AuthUser,
+    Json((vault_id, vault_modified)): Json<(String, SystemTime)>,
 ) -> Result<Json<bool>, StatusCode> {
-    let user_id = db_get_user_id(State(state), &username)
-        .await
-        .map_err(|_| StatusCode::NOT_FOUND)?;
-
     let vault_path = PathBuf::from(BASE_VAULT_PATH)
-        .join(&user_id)
+        .join(&auth.user_id)
         .join(format!("{vault_id}.{FILE_EXTENSION}"));
 
     let db_vault_bytes = match tokio::fs::read(&vault_path).await {
@@ -418,19 +402,15 @@ async fn db_is_sync_needed(
 
 /// POST /api/v1/sync_vault
 async fn db_sync_vault(
-    State(state): State<AppState>,
-    Json((username, client_vault_bytes)): Json<(String, Vec<u8>)>,
+    auth: AuthUser,
+    Json(client_vault_bytes): Json<Vec<u8>>,
 ) -> Result<Json<Vec<u8>>, StatusCode> {
-    let user_id = db_get_user_id(State(state), &username)
-        .await
-        .map_err(|_| StatusCode::NOT_FOUND)?;
-
     let client_vault = kuhkey_core::VaultLocked::from_bytes(&client_vault_bytes)
         .map_err(|_| StatusCode::BAD_REQUEST)?;
     let client_vault_header = client_vault.get_header();
 
     let client_vault_path = PathBuf::from(BASE_VAULT_PATH)
-        .join(&user_id)
+        .join(&auth.user_id)
         .join(format!("{}.{FILE_EXTENSION}", client_vault_header.get_id()));
 
     let server_vault_bytes = tokio::fs::read(&client_vault_path).await;
@@ -477,18 +457,6 @@ async fn db_sync_vault(
     };
 
     Ok(Json(synced_vault))
-}
-
-/// Local function to retrieve the user id from the DB
-async fn db_get_user_id(State(state): State<AppState>, username: &str) -> rusqlite::Result<String> {
-    let conn = state.connection.lock().unwrap();
-    let mut statement = conn.prepare("SELECT id FROM user WHERE name = ?1")?;
-
-    statement.query_one([username], |row| {
-        let id: String = row.get(0)?;
-
-        Ok(id)
-    })
 }
 
 /// Handles routing
