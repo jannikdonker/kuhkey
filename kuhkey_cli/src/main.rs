@@ -1,12 +1,18 @@
-use std::{env, ffi::OsString, io::IsTerminal};
+use std::{
+    env,
+    ffi::OsString,
+    io::{IsTerminal, stdin},
+};
 
 use anyhow::bail;
 use clap::{Parser, Subcommand, ValueEnum};
 use cli_clipboard::ClipboardProvider;
 use colored::Colorize;
-use kuhkey_core::generator::{
-    PasswordOptions, UsernameOptions, WordCase, generate_password, generate_username,
+use kuhkey_core::{
+    VaultUnlocked,
+    generator::{PasswordOptions, UsernameOptions, WordCase, generate_password, generate_username},
 };
+use zeroize::Zeroizing;
 
 const DEFAULT_PASSWORD_LENGTH: usize = 16;
 pub const MINIMUM_PASSWORD_LENGTH: usize = 1;
@@ -38,8 +44,8 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
-    /// Initialize a new KuhKey Vault
-    Init,
+    /// Create a new KuhKey Vault
+    Create,
 
     /// Unlock your vault
     Unlock,
@@ -139,9 +145,7 @@ fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
 
     match &cli.commands {
-        Commands::Init => {
-            println!("Init kuh key")
-        }
+        Commands::Create => cli_create_vault()?,
         Commands::Unlock => cli_unlock()?,
         Commands::Add {
             identifier,
@@ -241,6 +245,30 @@ fn cli_unlock() -> anyhow::Result<()> {
     println!("export {}=\"{}\"", ENVIRONMENT_VARIABLE_NAME, session_key);
 
     eprintln!("KuhKey Vault unlocked, welcome back :)");
+    Ok(())
+}
+
+fn cli_create_vault() -> anyhow::Result<()> {
+    println!("What should the Vault be called? (Name):");
+
+    let mut name = String::new();
+    stdin().read_line(&mut name)?;
+    let name = name.trim();
+
+    println!("Enter a master password for your Vault:");
+    let password = Zeroizing::new(rpassword::read_password()?);
+
+    println!("Confirm your master password:");
+    let password_confirm = Zeroizing::new(rpassword::read_password()?);
+
+    if password != password_confirm {
+        bail!("Passwords don't match, please try again.")
+    }
+
+    let vault = VaultUnlocked::new(&name)?;
+    let vault_locked = vault.lock(&password)?;
+    vault_locked.write_to_disk(None)?;
+
     Ok(())
 }
 
