@@ -372,6 +372,7 @@ impl VaultHeader {
         systemtime_from_timestamp(self.last_used)
     }
 
+    /// return the entrie count
     pub fn get_entries_count(&self) -> u32 {
         self.entries_count
     }
@@ -501,11 +502,6 @@ impl VaultLocked {
     /// Return a mutable reference to the vault header.
     pub fn get_header_mut(&mut self) -> &mut VaultHeader {
         &mut self.header
-    }
-
-    /// Returns the number of entries stored in the header.
-    pub fn get_entries_count(&self) -> u32 {
-        self.header.entries_count
     }
 
     /// Serializes the locked vault (header followed by encrypted payload) into bytes.
@@ -658,11 +654,6 @@ impl VaultUnlocked {
     pub fn add_entry(&mut self, entry: Entry) {
         self.entries.push(entry);
         self.header.entries_count = self.entries.len() as u32;
-    }
-
-    /// Returns the number of entries stored in the header.
-    pub fn get_entries_count(&self) -> u32 {
-        self.header.entries_count
     }
 
     /// Remove an entry from the unlocked vault.
