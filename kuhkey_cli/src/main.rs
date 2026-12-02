@@ -2,10 +2,10 @@ use std::{env, ffi::OsString, io::IsTerminal};
 
 use anyhow::bail;
 use clap::{Parser, Subcommand, ValueEnum};
-use cli_clipboard::ClipboardProvider;
 use colored::Colorize;
-use kuhkey_core::generator::{
-    PasswordOptions, UsernameOptions, WordCase, generate_password, generate_username,
+use kuhkey_core::{
+    clipboard::KuhKeyClipboard,
+    generator::{PasswordOptions, UsernameOptions, WordCase, generate_password, generate_username},
 };
 
 const DEFAULT_PASSWORD_LENGTH: usize = 16;
@@ -269,9 +269,6 @@ fn cli_gen_password(
     // Has the user supplied any options?
     let user_options = [uppercase, lowercase, numbers, symbols].iter().any(|&b| b);
 
-    // TODO: Figure out how to clear the clipboard later
-    let clipboard = cli_clipboard::ClipboardContext::new().ok();
-
     let options = if user_options {
         PasswordOptions {
             length,
@@ -299,19 +296,22 @@ fn cli_gen_password(
         }
     };
 
-    if copy && clipboard.is_some() {
-        // Unwrap here is safe because we know from the check above that clipboard is some
-        #[cfg(not(target_os = "linux"))]
-        let res = clipboard.unwrap().set_contents(generated_password.clone());
+    if copy {
+        let clipboard = KuhKeyClipboard::new();
 
-        #[cfg(target_os = "linux")]
-        let res = copy_to_clipboard(&generated_password);
+        if clipboard.is_none() {
+            anyhow::bail!("KuhKey was unable to create a new clipboard context");
+        }
 
-        match res {
-            Ok(_) => {
+        // Safety: Unwrap is safe because of check above
+        let mut clipboard = clipboard.unwrap();
+        let copy_result = clipboard.copy_item(&generated_password);
+
+        match copy_result {
+            Some(_) => {
                 println!("{}", "The password is in your clipboard".green());
             }
-            Err(_) => {
+            None => {
                 println!(
                   "{}",
                   "Failed to put the password into your clipboard! Maybe try again, or without the `--copy` flag"
@@ -320,11 +320,6 @@ fn cli_gen_password(
             }
         }
     } else {
-        // Check if we landed here because the clipboard failed
-        if copy {
-            println!("It looks like KuhKey was unable to put the password into your clipboard");
-        }
-
         println!("Your password: \n{}", generated_password)
     }
 
@@ -359,58 +354,33 @@ fn cli_gen_username(
     };
 
     if copy {
-        #[cfg(not(target_os = "linux"))]
-        let res = cli_clipboard::ClipboardContext::new()
-            .and_then(|mut c| c.set_contents(username.clone()));
+        let clipboard = KuhKeyClipboard::new();
 
-        #[cfg(target_os = "linux")]
-        let res = copy_to_clipboard(&username);
-
-        if res.is_ok() {
-            println!("{}", "The username is in your clipboard".green());
-            return Ok(());
+        if clipboard.is_none() {
+            anyhow::bail!("KuhKey was unable to create a new clipboard context");
         }
-        println!("{}", "Failed to put the username into your clipboard".red());
+
+        // Safety: unwarp is safe because of check above
+        let mut clipboard = clipboard.unwrap();
+        let copy_result = clipboard.copy_item(&username);
+
+        match copy_result {
+            Some(_) => {
+                println!("{}", "The username is in your clipboard".green());
+            }
+            None => {
+                println!(
+                  "{}",
+                  "Failed to put the username into your clipboard! Maybe try again, or without the `--copy` flag"
+                      .red()
+              )
+            }
+        }
+    } else {
+        println!("Your username: \n{}", username);
     }
 
-    println!("Your username: \n{}", username);
     Ok(())
-}
-
-#[cfg(target_os = "linux")]
-fn copy_to_clipboard(text: &str) -> anyhow::Result<()> {
-    use std::{
-        io::Write,
-        process::{Command, Stdio},
-    };
-
-    // Try Wayland first, then X11 fallbacks
-    let candidates: &[(&str, &[&str])] = &[
-        ("wl-copy", &[]),
-        ("xclip", &["-selection", "clipboard"]),
-        ("xsel", &["--clipboard", "--input"]),
-    ];
-
-    for (bin, args) in candidates {
-        let Ok(mut child) = Command::new(bin)
-            .args(*args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-        else {
-            continue; // binary not installed, try next
-        };
-
-        match child.stdin.take() {
-            Some(mut s) => s.write_all(text.as_bytes())?,
-            None => bail!("Could not write to child stdin"),
-        }
-
-        // Don't wait(): the tool forks/stays alive to serve the selection
-        return Ok(());
-    }
-    anyhow::bail!("No clipboard tool found (install wl-clipboard, xclip or xsel)")
 }
 
 fn cli_add_entry(_identifier: &str, _generate_password: bool) -> anyhow::Result<()> {

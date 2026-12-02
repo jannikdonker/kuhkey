@@ -3247,7 +3247,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "clap",
- "cli-clipboard",
  "colored",
  "kuhkey_core",
 ]
@@ -3260,6 +3259,7 @@ dependencies = [
  "argon2",
  "base64 0.23.1",
  "chacha20poly1305",
+ "cli-clipboard",
  "dirs 7.0.0",
  "hex",
  "rand 0.10.4",

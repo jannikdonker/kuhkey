@@ -20,3 +20,4 @@ random_word = { version = "1.0.0", features = ["en"] }
 sha2 = "0.11.2"
 base64 = "0.23.1"
 hex = "0.4.3"
+cli-clipboard = "0.4.0"

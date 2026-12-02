@@ -16,6 +16,7 @@ use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 use ::dirs::data_dir;
 
 pub mod auth;
+pub mod clipboard;
 pub mod generator;
 
 pub const APP_ID: &str = "de.kuhkey";
