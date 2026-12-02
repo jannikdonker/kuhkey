@@ -32,6 +32,7 @@ pub struct UserAccount {
 pub struct VaultNameIdPair {
     pub vault_id: String,
     pub vault_name: String,
+    pub entries_count: u32,
 }
 
 /// POST /api/v1/create_tables
@@ -215,13 +216,13 @@ async fn db_get_all_vaults_from_user(
         let vault_bytes = tokio::fs::read(&entry_path)
             .await
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-
-        let vault_header = kuhkey_core::VaultLocked::from_bytes(&vault_bytes)
+        let locked_vault = kuhkey_core::VaultLocked::from_bytes(&vault_bytes)
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
         user_vaults.push(VaultNameIdPair {
-            vault_id: vault_header.get_id().to_string(),
-            vault_name: vault_header.get_name().to_string(),
+            vault_id: locked_vault.get_id().to_string(),
+            vault_name: locked_vault.get_name().to_string(),
+            entries_count: locked_vault.get_header().get_entries_count(),
         });
     }
 
