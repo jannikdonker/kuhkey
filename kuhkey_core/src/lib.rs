@@ -768,7 +768,7 @@ mod tests {
     fn lock_writes_entries_count() {
         // unlocked_vault() has 2 entries, its header starts at 67
         let locked = unlocked_vault().lock("master").unwrap();
-        assert_eq!(locked.get_entries_count(), 2);
+        assert_eq!(locked.get_header().get_entries_count(), 2);
         assert_eq!(locked.get_header().get_entries_count(), 2);
     }
 
@@ -776,25 +776,34 @@ mod tests {
     fn lock_updates_entries_count_after_add_and_remove() {
         let mut v = unlocked_vault();
         v.add_entry(Entry::new("GitHub", "pw", "", "", ""));
-        assert_eq!(v.lock("master").unwrap().get_entries_count(), 3);
+        assert_eq!(
+            v.lock("master").unwrap().get_header().get_entries_count(),
+            3
+        );
 
         let id = *v.get_entries()[0].get_id();
         v.remove_entry(&id).unwrap();
-        assert_eq!(v.lock("master").unwrap().get_entries_count(), 2);
+        assert_eq!(
+            v.lock("master").unwrap().get_header().get_entries_count(),
+            2
+        );
     }
 
     #[test]
     fn lock_writes_zero_entries_count_for_empty_vault() {
         let mut v = unlocked_vault();
         v.entries.clear();
-        assert_eq!(v.lock("master").unwrap().get_entries_count(), 0);
+        assert_eq!(
+            v.lock("master").unwrap().get_header().get_entries_count(),
+            0
+        );
     }
 
     #[test]
     fn entries_count_survives_disk_format() {
         let bytes = unlocked_vault().lock("master").unwrap().to_bytes();
         let locked = VaultLocked::from_bytes(&bytes).unwrap();
-        assert_eq!(locked.get_entries_count(), 2);
+        assert_eq!(locked.get_header().get_entries_count(), 2);
     }
 
     #[test]
