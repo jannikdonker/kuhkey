@@ -56,6 +56,7 @@ impl FromRequestParts<AppState> for AuthUser {
         };
 
         let raw_bearer_token = RawBearerToken::from(raw_token);
+
         let hashed_bearer_token = RawBearerToken::hash(&raw_bearer_token);
 
         let app_state = AppState::from_ref(state);
@@ -159,6 +160,7 @@ async fn db_create_user(
         RawBearerToken::generate().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let hashed_token = raw_auth_token.hash();
 
+    // TODO: When this fails, we don't clean up the already added user in DB
     {
         let conn = state.connection.lock().unwrap();
         // Tokens expire 7 days from point of creation

@@ -294,7 +294,6 @@ async fn main() -> anyhow::Result<()> {
                 std::io::stdin().read_line(&mut name_buffer).unwrap();
                 let response = client.create_user_account(name_buffer.trim()).await?;
                 client.set_token(&response.auth_token);
-                println!("SET CLIENT TOKEN! {}", &response.auth_token);
             }
             "3" => {
                 let user = client.get_user().await.unwrap();

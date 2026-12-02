@@ -14,7 +14,7 @@ impl RawBearerToken {
 
     pub fn generate() -> anyhow::Result<Self> {
         let mut random_bytes = generate_random_seed()?;
-        let raw_token = URL_SAFE_NO_PAD.encode(&random_bytes);
+        let raw_token = URL_SAFE_NO_PAD.encode(random_bytes);
         random_bytes.zeroize();
 
         Ok(Self(raw_token))
