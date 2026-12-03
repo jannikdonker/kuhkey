@@ -77,7 +77,7 @@ impl KuhKeyClipboard {
     /// This function is called by the other clearing functions after the timer runs out
     pub fn clear_clipboard(&mut self) {
         #[cfg(not(target_os = "linux"))]
-        self.clipboard.clear();
+        let _ = self.clipboard.clear();
 
         #[cfg(target_os = "linux")]
         linux_clear_clipboard();

@@ -332,7 +332,7 @@ fn cli_gen_password(
             }
         }
 
-        clipboard.clear_clipboard_after_detached(Duration::from_secs(5));
+        clipboard.clear_clipboard_after_detached(Duration::from_secs(30));
     } else {
         println!("Your password: \n{}", generated_password)
     }
@@ -390,6 +390,8 @@ fn cli_gen_username(
               )
             }
         }
+
+        clipboard.clear_clipboard_after_detached(Duration::from_secs(30));
     } else {
         println!("Your username: \n{}", username);
     }
