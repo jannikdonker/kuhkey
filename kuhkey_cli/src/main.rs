@@ -1,10 +1,10 @@
-use std::{env, ffi::OsString, io::IsTerminal};
+use std::{env, ffi::OsString, io::IsTerminal, time::Duration};
 
 use anyhow::bail;
 use clap::{Parser, Subcommand, ValueEnum};
 use colored::Colorize;
 use kuhkey_core::{
-    clipboard::KuhKeyClipboard,
+    clipboard::{CLIPBOARD_CLEAR_ARG, KuhKeyClipboard},
     generator::{PasswordOptions, UsernameOptions, WordCase, generate_password, generate_username},
 };
 
@@ -136,6 +136,18 @@ enum Commands {
 }
 
 fn main() -> anyhow::Result<()> {
+    // In case the CLI got started by the clipboard clearing process, check args early and then return
+    let args: Vec<String> = std::env::args().collect();
+    if args.get(1).map(String::as_str) == Some(CLIPBOARD_CLEAR_ARG) {
+        if let Some(ms) = args.get(2).and_then(|s| s.parse::<u64>().ok()) {
+            std::thread::sleep(Duration::from_millis(ms));
+            if let Some(mut cb) = KuhKeyClipboard::new() {
+                cb.clear_clipboard();
+            }
+        }
+        return Ok(());
+    }
+
     let cli = Cli::parse();
 
     match &cli.commands {
@@ -319,6 +331,8 @@ fn cli_gen_password(
               )
             }
         }
+
+        clipboard.clear_clipboard_after_detached(Duration::from_secs(5));
     } else {
         println!("Your password: \n{}", generated_password)
     }
