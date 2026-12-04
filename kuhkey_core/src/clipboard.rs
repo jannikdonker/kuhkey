@@ -146,3 +146,122 @@ fn linux_clear_clipboard() {
     // Clearing failure should not be an error on my opinion
     eprintln!("KuhKey was unable to clear your clipboard");
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Mutex;
+
+    // Prevent Cargo's parallel test runner from clobbering the shared OS clipboard
+    static CLIPBOARD_LOCK: Mutex<()> = Mutex::new(());
+
+    /// Helper to get clipboard contents across platforms for verification
+    fn get_system_clipboard() -> Option<String> {
+        #[cfg(not(target_os = "linux"))]
+        {
+            let mut ctx = cli_clipboard::ClipboardContext::new().ok()?;
+            ctx.get_contents().ok()
+        }
+
+        #[cfg(target_os = "linux")]
+        {
+            let candidates: &[(&str, &[&str])] = &[
+                ("wl-paste", &["--no-newline"]),
+                ("xclip", &["-selection", "clipboard", "-o"]),
+                ("xsel", &["--clipboard", "--output"]),
+            ];
+
+            for (bin, args) in candidates {
+                if let Ok(output) = Command::new(bin).args(*args).output() {
+                    if output.status.success() {
+                        return String::from_utf8(output.stdout).ok();
+                    }
+                }
+            }
+            None
+        }
+    }
+
+    #[test]
+    fn test_copy_and_instant_clear() {
+        let _guard = CLIPBOARD_LOCK.lock().unwrap();
+
+        let Some(mut cb) = KuhKeyClipboard::new() else {
+            eprintln!("Skipping test: No display server / clipboard available");
+            return;
+        };
+
+        let secret = "kuhkey_super_secret_123!";
+
+        // 1. Copy item
+        assert!(cb.copy_item(secret).is_some(), "Failed to copy item");
+        assert_eq!(get_system_clipboard().as_deref(), Some(secret));
+
+        // 2. Clear instantly
+        cb.clear_clipboard();
+        let after_clear = get_system_clipboard().unwrap_or_default();
+        assert!(
+            after_clear.is_empty(),
+            "Expected empty clipboard, found: {:?}",
+            after_clear
+        );
+    }
+
+    #[test]
+    fn test_clear_clipboard_after_threaded() {
+        let _guard = CLIPBOARD_LOCK.lock().unwrap();
+
+        let Some(mut cb) = KuhKeyClipboard::new() else {
+            eprintln!("Skipping test: No display server / clipboard available");
+            return;
+        };
+
+        let secret = "threaded_secret_456";
+        cb.copy_item(secret).unwrap();
+        assert_eq!(get_system_clipboard().as_deref(), Some(secret));
+
+        // Trigger clear after 100ms
+        cb.clear_clipboard_after_threaded(Duration::from_millis(100));
+
+        // Check immediately (at 20ms) -> should STILL be there
+        thread::sleep(Duration::from_millis(20));
+        assert_eq!(get_system_clipboard().as_deref(), Some(secret));
+
+        // Wait past the 100ms threshold -> should be GONE
+        thread::sleep(Duration::from_millis(150));
+        let after_clear = get_system_clipboard().unwrap_or_default();
+        assert!(after_clear.is_empty());
+    }
+
+    #[test]
+    fn test_clear_clipboard_after_detached_spawns_correctly() {
+        let _guard = CLIPBOARD_LOCK.lock().unwrap();
+
+        // Note: In `cargo test`, `current_exe()` points to the test runner binary.
+        // Passing `--internal-clear-clipboard 50` to the test runner will make the
+        // spawned test binary fail argument parsing and exit immediately—which actually
+        // proves `Command::spawn` succeeded without panicking!
+        let Some(cb) = KuhKeyClipboard::new() else {
+            return;
+        };
+
+        cb.clear_clipboard_after_detached(Duration::from_millis(50));
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn test_linux_special_characters_and_newlines() {
+        let _guard = CLIPBOARD_LOCK.lock().unwrap();
+
+        let Some(mut cb) = KuhKeyClipboard::new() else {
+            return;
+        };
+
+        // Ensures piping via stdin handles multiline strings and shell-sensitive chars safely
+        let tricky_payload = "line1\nline2\t\"quotes\" 'single' $VAR `backticks`";
+        cb.copy_item(tricky_payload).unwrap();
+        assert_eq!(get_system_clipboard().as_deref(), Some(tricky_payload));
+
+        cb.clear_clipboard();
+    }
+}
