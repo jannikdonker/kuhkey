@@ -32,7 +32,7 @@ const KEY_LEN: usize = 32;
 /// The variable-length vault name follows directly after.
 const HEADER_FIXED_LEN: usize = 4 + 4 + 16 + NONCE_LEN + SALT_LEN + 12 + 3 * 8 + 4 + 1;
 
-// fixed part + longest possible name = 356 bytes
+// fixed part + longest possible name = 360 bytes
 const HEADER_MAX_LEN: usize = HEADER_FIXED_LEN + MAX_VAULT_NAME_LEN;
 /// The name length is stored as a u8
 const MAX_VAULT_NAME_LEN: usize = u8::MAX as usize;
