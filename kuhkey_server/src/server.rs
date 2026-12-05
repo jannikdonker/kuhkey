@@ -258,14 +258,14 @@ async fn db_get_user_vault_with_name(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
     {
         let vault_path = entry.path();
-        let vault_bytes = tokio::fs::read(&vault_path)
-            .await
+        let header = kuhkey_core::VaultHeader::read_from_disk(&vault_path)
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
-        let locked_vault = kuhkey_core::VaultLocked::from_bytes(&vault_bytes)
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-
-        if locked_vault.get_name() == &vaultname {
+        // only read the whole file if the name matches
+        if header.get_name() == &vaultname {
+            let vault_bytes = tokio::fs::read(&vault_path)
+                .await
+                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
             return Ok(Json(vault_bytes));
         }
     }
@@ -301,16 +301,13 @@ async fn db_get_all_vaults_from_user(
             continue;
         }
 
-        let vault_bytes = tokio::fs::read(&entry_path)
-            .await
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-        let locked_vault = kuhkey_core::VaultLocked::from_bytes(&vault_bytes)
+        let header = kuhkey_core::VaultHeader::read_from_disk(&entry_path)
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
         user_vaults.push(VaultNameIdPair {
-            vault_id: locked_vault.get_id().to_string(),
-            vault_name: locked_vault.get_name().to_string(),
-            entries_count: locked_vault.get_header().get_entries_count(),
+            vault_id: header.get_id().to_string(),
+            vault_name: header.get_name().to_string(),
+            entries_count: header.get_entries_count(),
         });
     }
 
@@ -382,19 +379,15 @@ async fn db_is_sync_needed(
         .join(&auth.user_id)
         .join(format!("{vault_id}.{FILE_EXTENSION}"));
 
-    let db_vault_bytes = match tokio::fs::read(&vault_path).await {
-        Ok(bytes) => bytes,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            // When the vault does not exist on the server, the client needs to sync
-            return Ok(Json(true));
-        }
-        Err(_) => return Err(StatusCode::INTERNAL_SERVER_ERROR),
-    };
+    // When the vault does not exist on the server, the client needs to sync
+    if !vault_path.exists() {
+        return Ok(Json(true));
+    }
 
-    let db_vault = kuhkey_core::VaultLocked::from_bytes(&db_vault_bytes)
+    let header = kuhkey_core::VaultHeader::read_from_disk(&vault_path)
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
-    let db_vault_modified = db_vault.get_header().get_modified();
+    let db_vault_modified = header.get_modified();
 
     // The modified time of the client vault and the server vault are not the same => sync
     let need_sync = db_vault_modified != vault_modified;
