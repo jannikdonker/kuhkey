@@ -479,7 +479,7 @@ impl VaultHeader {
         };
         Ok((header, payload))
     }
-    // reads only the header part of the file, not the whole vault
+    /// reads only the header part of the file, not the whole vault
     pub fn read_from_disk(path: &Path) -> Result<Self> {
         let file = std::fs::File::open(path)?;
         let mut bytes = Vec::new();
