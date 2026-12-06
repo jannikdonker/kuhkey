@@ -1,23 +1,17 @@
-use std::{
-    env,
-    ffi::OsString,
-    fs,
-    io::{IsTerminal, stdin},
-};
+use std::{fs, io::stdin};
 
 use anyhow::{Context, bail};
 use clap::{Parser, Subcommand, ValueEnum};
 use cli_clipboard::ClipboardProvider;
 use colored::Colorize;
 use kuhkey_core::{
-    APP_ID, VaultLocked, VaultUnlocked,
+    APP_ID, Entry, VaultLocked, VaultUnlocked,
     generator::{PasswordOptions, UsernameOptions, WordCase, generate_password, generate_username},
 };
 use zeroize::Zeroizing;
 
 const DEFAULT_PASSWORD_LENGTH: usize = 16;
 pub const MINIMUM_PASSWORD_LENGTH: usize = 1;
-const ENVIRONMENT_VARIABLE_NAME: &str = "KUHKEY_CLI_KEY";
 
 // cli-seitiges enum weil core kein clap hat
 #[derive(Clone, Copy, ValueEnum)]
@@ -52,14 +46,14 @@ enum Commands {
     List,
 
     /// Unlock your vault
-    Unlock,
+    Unlock {
+        /// Id of the vault to unlock
+        #[arg(long = "id", conflicts_with = "name")]
+        id: Option<String>,
 
-    /// Add a password:
-    Add {
-        identifier: String,
-
-        #[arg(long = "generate", short = 'g')]
-        generate: bool,
+        /// Name of the vault to unlock
+        #[arg(long = "name")]
+        name: Option<String>,
     },
 
     /// Generate a new password
@@ -127,22 +121,6 @@ enum Commands {
         #[arg(long = "num-len")]
         numbers_len: Option<usize>,
     },
-
-    /// Get the password for a given identifier
-    ///
-    /// An optional `--copy` puts the password into your clipboard
-    ///
-    /// `./kuhkey_cli get --copy github`
-    ///
-    /// Retrives the password for github and puts it into your clipboard
-    Get {
-        /// Identifier for the password entry
-        identifier: String,
-
-        /// Copy the password directly to the clipboard
-        #[arg(long)]
-        copy: bool,
-    },
 }
 
 fn main() -> anyhow::Result<()> {
@@ -151,11 +129,7 @@ fn main() -> anyhow::Result<()> {
     match &cli.commands {
         Commands::Create => cli_create_vault()?,
         Commands::List => cli_list_vaults()?,
-        Commands::Unlock => cli_unlock()?,
-        Commands::Add {
-            identifier,
-            generate,
-        } => cli_add_entry(identifier, *generate)?,
+        Commands::Unlock { id, name } => cli_unlock(id.as_deref(), name.as_deref())?,
         Commands::Gen {
             copy,
             length,
@@ -176,12 +150,6 @@ fn main() -> anyhow::Result<()> {
                 *symbols,
                 *exclude_lookalikes,
             )?
-        }
-        Commands::Get { identifier, copy } => {
-            println!(
-                "Searching password for {} - Copy to clipboard: {copy}",
-                identifier
-            );
         }
         Commands::GenUser {
             copy,
@@ -207,50 +175,113 @@ fn main() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Unlock the kuh key vault by placing an environment variable in the shells process
-///
-/// This function first checks, whether or not the user ran this command directly:
-///
-/// `./kuhkey_cli unlock`
-///
-/// If yes, we bail early because we can not create such an env variable:
-///
-/// By running the command directly, the shell starts a child process where any env var we created
-///
-/// gets destroyed as soon as the command is done executing.
-///
-/// Since we need the env var to stick around as long as the user uses the shell, we need to create it another way:
-///
-/// `eval $(...)`
-///
-/// This runs the `unlock` command as the shell itself and places the env var in the shells memory
-///
-/// Other functions that require the vault to be unlocked can now check for this env var to be sure
-///
-/// the user is authenticated
-///
-/// The environment variable gets destroyed as soon as the user closes the shell
-fn cli_unlock() -> anyhow::Result<()> {
-    // User ran `kuhkey_cli unlock` directly
-    // => Exit the application
-    if std::io::stdout().is_terminal() {
-        eprintln!(
-            "Warning: You ran `kuhkey_cli unlock` directly and the session can not be saved."
-        );
-        eprintln!("Run this instead to unlock your current shell: \n");
-        // TODO: Obviously temporary fix :)
-        eprintln!("   eval $(cargo r --bin kuhkey_cli unlock)");
-        bail!("{}", "Ran unlock command from terminal".red());
+/// Unlock the kuh key vault and ask the user for further operations
+fn cli_unlock(id: Option<&str>, name: Option<&str>) -> anyhow::Result<()> {
+    let mut vaults = load_vaults()?;
+    if vaults.is_empty() {
+        bail!("No vaults found. Create one with `kuhkey_cli create` first.");
     }
 
-    //TODO: Password/Key logic
-    eprintln!("TODO: Implement password/key logic");
+    let index = match (id, name) {
+        (Some(id), _) => vaults
+            .iter()
+            .position(|v| v.get_id().to_string() == id)
+            .with_context(|| format!("No vault with id {id} found"))?,
+        (_, Some(name)) => vaults
+            .iter()
+            .position(|v| v.get_name() == name)
+            .with_context(|| format!("No vault with name {name} found"))?,
+        (None, None) => select_vault(&vaults)?,
+    };
+    let vault = vaults.swap_remove(index);
 
-    let session_key = String::from("KUH_KEY_SESSION_KEY");
-    println!("export {}=\"{}\"", ENVIRONMENT_VARIABLE_NAME, session_key);
+    println!("Master password for {}:", vault.get_name());
+    let password = Zeroizing::new(rpassword::read_password()?);
+    let mut vault = vault
+        .unlock(&password)
+        .context("Failed to unlock vault, wrong password?")?;
 
-    eprintln!("KuhKey Vault unlocked, welcome back :)");
+    println!("{}", format!("Vault {} unlocked", vault.get_name()).green());
+
+    loop {
+        println!("What do you want to do?");
+        println!("  1) Search entries");
+        println!("  2) Add entry");
+        println!("  q) Quit");
+
+        let mut input = String::new();
+        stdin().read_line(&mut input)?;
+
+        match input.trim() {
+            "1" => println!("TODO: search"),
+            "2" => cli_add_entry(&mut vault, &password)?,
+            "q" | "" => return Ok(()),
+            _ => println!("Invalid option"),
+        }
+    }
+}
+
+/// Asks the user for the entry fields, adds the entry and saves the vault to disk
+fn cli_add_entry(vault: &mut VaultUnlocked, master_password: &str) -> anyhow::Result<()> {
+    let name = prompt("Name:")?;
+    let username = prompt("Username:")?;
+    println!("Password:");
+    let password = Zeroizing::new(rpassword::read_password()?);
+    let url = prompt("URL:")?;
+    let notes = prompt("Notes:")?;
+
+    vault.add_entry(Entry::new(&name, &password, &username, &url, &notes));
+    // need to write here to make sure nothing gets lost on potential cli crash/cancel
+    vault.lock(master_password)?.write_to_disk(None)?;
+
+    println!("{}", format!("Entry {} added", name.as_str()).green());
     Ok(())
+}
+
+/// Prints `label` and returns the trimmed line the user entered, zeroized on drop
+fn prompt(label: &str) -> anyhow::Result<Zeroizing<String>> {
+    println!("{label}");
+    let mut input = Zeroizing::new(String::new());
+    stdin().read_line(&mut input)?;
+    Ok(Zeroizing::new(input.trim().to_string()))
+}
+
+/// Lists the vaults and lets the user pick one, returns the index into `vaults`
+fn select_vault(vaults: &[VaultLocked]) -> anyhow::Result<usize> {
+    println!("Which vault do you want to unlock?");
+    for (i, vault) in vaults.iter().enumerate() {
+        println!("  {}) {} ({})", i + 1, vault.get_name(), vault.get_id());
+    }
+
+    loop {
+        let mut input = String::new();
+        stdin().read_line(&mut input)?;
+
+        match input.trim().parse::<usize>() {
+            Ok(n) if (1..=vaults.len()).contains(&n) => return Ok(n - 1),
+            _ => println!("Please enter a number between 1 and {}", vaults.len()),
+        }
+    }
+}
+
+/// Reads all vaults from the data directory
+fn load_vaults() -> anyhow::Result<Vec<VaultLocked>> {
+    let data_dir = dirs::data_dir().context("Could not find data directory")?;
+    let vaults_dir = data_dir.join(APP_ID);
+
+    let mut vaults = Vec::new();
+    if !vaults_dir.exists() {
+        return Ok(vaults);
+    }
+
+    for entry in fs::read_dir(&vaults_dir)? {
+        let path = entry?.path();
+        if path.is_file() && path.extension().is_some_and(|ext| ext == "barn") {
+            vaults.push(VaultLocked::read_from_disk(&path)?);
+        }
+    }
+
+    Ok(vaults)
 }
 
 fn cli_create_vault() -> anyhow::Result<()> {
@@ -278,21 +309,7 @@ fn cli_create_vault() -> anyhow::Result<()> {
 }
 
 fn cli_list_vaults() -> anyhow::Result<()> {
-    let data_dir = dirs::data_dir().context("Could not find data directory")?;
-    let vaults_dir = data_dir.join(APP_ID);
-
-    if !vaults_dir.exists() {
-        println!("No vaults found.");
-        return Ok(());
-    }
-
-    let mut vaults = Vec::new();
-    for entry in fs::read_dir(&vaults_dir)? {
-        let path = entry?.path();
-        if path.is_file() && path.extension().is_some_and(|ext| ext == "barn") {
-            vaults.push(VaultLocked::read_from_disk(&path)?);
-        }
-    }
+    let vaults = load_vaults()?;
 
     if vaults.is_empty() {
         println!("No vaults found.");
@@ -304,13 +321,6 @@ fn cli_list_vaults() -> anyhow::Result<()> {
     }
 
     Ok(())
-}
-
-/// Checks if the kuhkey env var exists
-///
-/// If yes, it contains the value of the env var
-fn check_unlocked() -> Option<OsString> {
-    env::var_os(ENVIRONMENT_VARIABLE_NAME)
 }
 
 // The generic parameter is necessary as T will be a WindowsClipboard on Windows or a MacClipboard on Mac...
@@ -475,18 +485,6 @@ fn copy_to_clipboard(text: &str) -> anyhow::Result<()> {
     anyhow::bail!("No clipboard tool found (install wl-clipboard, xclip or xsel)")
 }
 
-fn cli_add_entry(_identifier: &str, _generate_password: bool) -> anyhow::Result<()> {
-    let Some(key) = check_unlocked() else {
-        bail!(
-            "{}",
-            "KuhKey Vault not unlocked! Run `./kuhkey_cli unlock` first!".red()
-        )
-    };
-
-    println!("Key of env var: {key:?}");
-
-    Ok(())
-}
 #[cfg(test)]
 mod tests {
     use crate::{Cli, cli_gen_password};
