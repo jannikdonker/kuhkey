@@ -249,6 +249,7 @@ impl KuhKeyClient {
     }
 
     /// request the country code of the caller (e.g. "CZ")
+    // TODO: temp for testing, remove together with the endpoint
     pub async fn get_country(&self) -> anyhow::Result<String> {
         let country: String = self
             .client

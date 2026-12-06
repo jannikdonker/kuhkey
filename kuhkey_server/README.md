@@ -36,7 +36,6 @@ get_all_vaults_from_user(username: String) -> Result<Vec<VaultNameIdPair>>;
 delete_user(name: String) -> Result<()>;
 is_sync_needed(username: String, vault: LockedVault) -> Result<bool>;
 sync(username: String, vault: LockedVault) -> Result<LockedVault>;
-get_country() -> Result<String>;
 ```
 # Authentication
 

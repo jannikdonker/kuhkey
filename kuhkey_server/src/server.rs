@@ -465,6 +465,7 @@ async fn db_sync_vault(
 }
 
 /// GET /api/v1/get_country
+// TODO: only for testing on a real server, remove once country_id gets stored on create_user
 async fn get_country(
     State(state): State<AppState>,
     ConnectInfo(addr): ConnectInfo<SocketAddr>,
