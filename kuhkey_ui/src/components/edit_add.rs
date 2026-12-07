@@ -44,7 +44,6 @@ pub fn EditAdd(
     entry: Entry,
     on_save: EventHandler<Entry>,
     on_cancel: EventHandler<()>,
-    //TODO: new: bool, (differentiate between add and edit)
 ) -> Element {
     let mut name = use_signal(|| entry.get_name().to_owned());
     let mut username = use_signal(|| entry.get_username().to_owned());
@@ -65,11 +64,11 @@ pub fn EditAdd(
     rsx! {
       div { class: "min-h-screen p-4 flex flex-col gap-3 bg-page text-fg",
             div { class: "flex flex-col gap-3 w-full px-3 py-2 border border-line rounded outline-none focus:border-brand-udder-pink-hover",
-                input { class: input_class, value: "{name}", oninput: move |e| name.set(e.value()) }
-                input { class: input_class, value: "{url}", oninput: move |e| url.set(e.value()) }
-                input { class: input_class, value: "{username}", oninput: move |e| username.set(e.value()) }
+                input { class: input_class, placeholder: "Name", value: "{name}", oninput: move |e| name.set(e.value()) }
+                input { class: input_class, placeholder: "URL", value: "{url}", oninput: move |e| url.set(e.value()) }
+                input { class: input_class, placeholder: "Username", value: "{username}", oninput: move |e| username.set(e.value()) }
                 div {
-                    input { class: input_class, value: "{password}", oninput: move |e| password.set(e.value()) }
+                    input { class: input_class, placeholder: "Password", value: "{password}", oninput: move |e| password.set(e.value()) }
                     div { class: "flex flex-wrap gap-4 mt-2",
                         NumberField { text: "Length", state: length }
                         Checkbox { text: "A-Z", state: uppercase }
@@ -103,7 +102,7 @@ pub fn EditAdd(
                         p { class: "mt-1 text-sm text-error", "{msg}" }
                     }
                 }
-                textarea { class: "resize-y min-h-24 px-3 py-2 bg-transparent border border-line rounded outline-none focus:border-brand-udder-pink-hover", value: "{notes}", oninput: move |e| notes.set(e.value()) }
+                textarea { class: "resize-y min-h-24 px-3 py-2 bg-transparent border border-line rounded outline-none focus:border-brand-udder-pink-hover", placeholder: "Notes", value: "{notes}", oninput: move |e| notes.set(e.value()) }
             }
 
             div { class: "flex gap-3",
@@ -121,7 +120,6 @@ pub fn EditAdd(
                 }
                 Button {
                     onclick: move |_| {
-                        //TODO: Delete password placeholder incase of new password
                         on_cancel.call(());
                     },
                     "Cancel"
