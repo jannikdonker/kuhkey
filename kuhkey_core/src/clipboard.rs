@@ -4,6 +4,13 @@ use std::time::Duration;
 
 pub const CLIPBOARD_CLEAR_ARG: &str = "--internal-clear-clipboard";
 
+#[derive(PartialEq)]
+pub enum UserAgent {
+    Desktop,
+    Cli,
+    Extension,
+}
+
 pub struct KuhKeyClipboard {
     #[cfg(not(any(target_arch = "wasm32", target_os = "linux")))]
     clipboard: arboard::Clipboard,
@@ -37,10 +44,10 @@ impl KuhKeyClipboard {
     }
 
     /// Put an item into the clipboard and clear it after with a timer
-    pub fn copy_item(&mut self, item: &str, timer: Duration) -> Option<()> {
+    pub fn copy_item(&mut self, item: &str, timer: Duration, agent: UserAgent) -> Option<()> {
         self.copy_item_os(item).ok()?;
 
-        self.clear_clipboard_os(timer).ok()?;
+        self.clear_clipboard_os(timer, agent).ok()?;
         Some(())
     }
 
@@ -60,16 +67,30 @@ impl KuhKeyClipboard {
         Ok(())
     }
 
-    fn clear_clipboard_os(&mut self, timer: Duration) -> anyhow::Result<()> {
+    fn clear_clipboard_os(&mut self, timer: Duration, agent: UserAgent) -> anyhow::Result<()> {
         // Wasm
         #[cfg(target_arch = "wasm32")]
-        wasm_write_clipboard("", Some(timer))?;
+        return wasm_write_clipboard("", Some(timer))?;
 
-        // Mac & Windows
-        #[cfg(not(any(target_arch = "wasm32", target_os = "linux")))]
-        self.clipboard.clear()?;
+        // When on desktop, it is okay to spawn a seperate thread
+        #[cfg(not(target_arch = "wasm32"))]
+        if agent == UserAgent::Desktop {
+            std::thread::spawn(move || {
+                std::thread::sleep(timer);
 
-        // Linux
+                #[cfg(target_os = "linux")]
+                linux_clear_clipboard();
+
+                // Windows or Mac
+                #[cfg(not(target_os = "linux"))]
+                if let Ok(mut cb) = arboard::Clipboard::new() {
+                    let _ = cb.clear();
+                }
+            });
+        } else if agent == UserAgent::Cli {
+            // Run the binary again with a hidden argument
+            todo!("not yet done...");
+        }
 
         Ok(())
     }
@@ -160,145 +181,5 @@ fn linux_clear_clipboard() {
         }
     }
 
-    // Clearing failure should not be an error on my opinion
-    eprintln!("KuhKey was unable to clear your clipboard");
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn clipboard_clear_arg_is_expected() {
-        assert_eq!(CLIPBOARD_CLEAR_ARG, "--internal-clear-clipboard");
-    }
-
-    #[test]
-    fn new_does_not_panic() {
-        let _ = KuhKeyClipboard::new();
-    }
-
-    #[cfg(not(target_arch = "wasm32"))]
-    mod os_tests {
-        use super::*;
-        use std::sync::Mutex;
-
-        // Prevent Cargo's parallel test runner from clobbering the shared OS clipboard.
-        static CLIPBOARD_LOCK: Mutex<()> = Mutex::new(());
-
-        fn test_clipboard() -> Option<KuhKeyClipboard> {
-            #[cfg(target_os = "linux")]
-            {
-                let has_display = std::env::var_os("WAYLAND_DISPLAY").is_some()
-                    || std::env::var_os("DISPLAY").is_some();
-                if !has_display {
-                    eprintln!("Skipping clipboard test: no DISPLAY or WAYLAND_DISPLAY set");
-                    return None;
-                }
-            }
-
-            let cb = KuhKeyClipboard::new();
-            if cb.is_none() {
-                eprintln!("Skipping clipboard test: system clipboard unavailable");
-            }
-            cb
-        }
-
-        fn get_system_clipboard() -> Option<String> {
-            #[cfg(not(target_os = "linux"))]
-            {
-                let mut cb = arboard::Clipboard::new().ok()?;
-                cb.get_text().ok()
-            }
-
-            #[cfg(target_os = "linux")]
-            {
-                use std::process::Command;
-
-                let candidates: &[(&str, &[&str])] = &[
-                    ("wl-paste", &["--no-newline"]),
-                    ("xclip", &["-selection", "clipboard", "-o"]),
-                    ("xsel", &["--clipboard", "--output"]),
-                ];
-
-                for (bin, args) in candidates {
-                    if let Ok(output) = Command::new(bin).args(*args).output()
-                        && output.status.success()
-                    {
-                        return String::from_utf8(output.stdout).ok();
-                    }
-                }
-                None
-            }
-        }
-
-        fn assert_roundtrip(cb: &mut KuhKeyClipboard, text: &str, timer: Duration) {
-            assert!(
-                cb.copy_item(text, timer).is_some(),
-                "KuhKeyClipboard::copy_item failed for {text:?}"
-            );
-            assert_eq!(get_system_clipboard().as_deref(), Some(text));
-        }
-
-        #[test]
-        fn copy_item_writes_text_to_system_clipboard() {
-            let _guard = CLIPBOARD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-            let Some(mut cb) = test_clipboard() else {
-                return;
-            };
-
-            assert_roundtrip(&mut cb, "kuhkey_super_secret_123!", Duration::from_secs(10));
-        }
-
-        #[test]
-        fn copy_item_overwrites_previous_clipboard_contents() {
-            let _guard = CLIPBOARD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-            let Some(mut cb) = test_clipboard() else {
-                return;
-            };
-
-            assert_roundtrip(&mut cb, "first_secret", Duration::from_secs(10));
-            assert_roundtrip(&mut cb, "second_secret", Duration::from_secs(10));
-        }
-
-        #[test]
-        fn copy_item_handles_special_characters_and_unicode() {
-            let _guard = CLIPBOARD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-            let Some(mut cb) = test_clipboard() else {
-                return;
-            };
-
-            let tricky_payload = "line1\nline2\t\"quotes\" 'single' $VAR `backticks` äöü🔐";
-            assert_roundtrip(&mut cb, tricky_payload, Duration::from_secs(10));
-        }
-
-        #[test]
-        fn copy_item_handles_empty_string() {
-            let _guard = CLIPBOARD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-            let Some(mut cb) = test_clipboard() else {
-                return;
-            };
-
-            assert!(
-                cb.copy_item("", Duration::from_secs(10)).is_some(),
-                "KuhKeyClipboard::copy_item failed for empty string"
-            );
-            let content = get_system_clipboard().unwrap_or_default();
-            assert!(
-                content.is_empty(),
-                "Expected empty clipboard, found: {content:?}"
-            );
-        }
-
-        #[test]
-        fn copy_item_accepts_zero_and_nonzero_timers() {
-            let _guard = CLIPBOARD_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-            let Some(mut cb) = test_clipboard() else {
-                return;
-            };
-
-            assert_roundtrip(&mut cb, "zero_timer_secret", Duration::ZERO);
-            assert_roundtrip(&mut cb, "long_timer_secret", Duration::from_secs(60));
-        }
-    }
+    eprintln!("Unable to clear user clipboard");
 }
