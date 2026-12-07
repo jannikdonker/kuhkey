@@ -3283,6 +3283,7 @@ dependencies = [
  "cli-clipboard",
  "clipawl",
  "dirs 7.0.0",
+ "gloo-timers",
  "hex",
  "rand 0.10.4",
  "rand_chacha 0.10.0",
