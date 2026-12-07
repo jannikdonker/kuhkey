@@ -1,9 +1,10 @@
 #[cfg(not(target_arch = "wasm32"))]
 use std::process::{Command, Stdio};
-#[cfg(not(target_arch = "wasm32"))]
-use std::{thread, time::Duration};
 #[cfg(target_arch = "wasm32")]
 use std::sync::Arc;
+#[cfg(not(target_arch = "wasm32"))]
+use std::thread;
+use std::time::Duration;
 
 #[cfg(not(target_arch = "wasm32"))]
 use cli_clipboard::ClipboardProvider;
@@ -40,7 +41,7 @@ impl KuhKeyClipboard {
         linux_copy_item(item).ok()?;
 
         #[cfg(target_arch = "wasm32")]
-        self.wasm_write_clipboard(item.to_owned());
+        self.wasm_write_clipboard(item.to_owned(), None);
 
         Some(())
     }
@@ -50,14 +51,17 @@ impl KuhKeyClipboard {
     /// Use this when the user won't close the app before we try to clear the clipboard.
     ///
     /// So in the desktop app, web extension or tui
-    #[cfg(not(target_arch = "wasm32"))]
     pub fn clear_clipboard_after_threaded(&self, time: Duration) {
+        #[cfg(not(target_arch = "wasm32"))]
         thread::spawn(move || {
             thread::sleep(time);
             if let Some(mut clipboard) = KuhKeyClipboard::new() {
                 clipboard.clear_clipboard();
             }
         });
+
+        #[cfg(target_arch = "wasm32")]
+        self.wasm_write_clipboard(String::new(), Some(time));
     }
 
     /// Clear the clipboard by starting the current application with a hidden argument.
@@ -99,13 +103,17 @@ impl KuhKeyClipboard {
         linux_clear_clipboard();
 
         #[cfg(target_arch = "wasm32")]
-        self.wasm_write_clipboard(String::new());
+        self.wasm_write_clipboard(String::new(), None);
     }
 
     #[cfg(target_arch = "wasm32")]
-    fn wasm_write_clipboard(&self, text: String) {
+    fn wasm_write_clipboard(&self, text: String, delay: Option<Duration>) {
         let clipboard = Arc::clone(&self.clipboard);
         wasm_bindgen_futures::spawn_local(async move {
+            if let Some(delay) = delay {
+                let millis = delay.as_millis().min(i32::MAX as u128) as u32;
+                gloo_timers::future::TimeoutFuture::new(millis).await;
+            }
             if let Err(err) = clipboard.write(&text).await {
                 eprintln!("KuhKey was unable to update your clipboard: {err}");
             }
