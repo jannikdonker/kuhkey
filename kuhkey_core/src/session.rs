@@ -4,7 +4,7 @@ use anyhow::{Context, Result, bail};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use chacha20poly1305::{
     KeyInit, XChaCha20Poly1305, XNonce,
-    aead::{Aead, common::getrandom},
+    aead::{Aead, Payload, common::getrandom},
 };
 use sha2::{Digest, Sha256};
 use web_time::Duration;
@@ -19,7 +19,6 @@ pub const SESSION_ENV_VAR: &str = "KUHKEY_CLI_KEY";
 pub const DEFAULT_SESSION_TTL: Duration = Duration::from_secs(30 * 60);
 
 const NONCE_LEN: usize = 24;
-const PLAINTEXT_LEN: usize = 8 + KEY_LEN;
 
 /// Manages split CLI sessions (env key + encrypted on-disk session file).
 pub struct Session;
@@ -30,26 +29,30 @@ impl Session {
         if ttl.as_secs() == 0 {
             bail!("session ttl must be at least 1 second");
         }
+        let _ = Self::cleanup();
+
         let expires_at = current_timestamp_secs()
             .checked_add(ttl.as_secs())
             .context("session expiration overflow")?;
+        let exp_bytes = expires_at.to_le_bytes();
 
         let mut env_key = Zeroizing::new([0u8; KEY_LEN]);
         let mut nonce = [0u8; NONCE_LEN];
         getrandom::fill(&mut *env_key)?;
         getrandom::fill(&mut nonce)?;
 
-        // Plaintext: expires_at + key
-        //            8          + 32
-        let mut plaintext = Zeroizing::new([0u8; PLAINTEXT_LEN]);
-        plaintext[..8].copy_from_slice(&expires_at.to_le_bytes());
-        plaintext[8..].copy_from_slice(vault_key);
-
         let cipher = XChaCha20Poly1305::new_from_slice(&env_key[..])?;
-        let ciphertext = cipher.encrypt(&XNonce::from(nonce), plaintext.as_slice())?;
+        let ciphertext = cipher.encrypt(
+            &XNonce::from(nonce),
+            Payload {
+                msg: vault_key.as_slice(),
+                aad: &exp_bytes,
+            },
+        )?;
 
-        // File: nonce + ciphertext
-        let mut file_bytes = Vec::with_capacity(NONCE_LEN + ciphertext.len());
+        // File: expires_at (8) + nonce (24) + ciphertext
+        let mut file_bytes = Vec::with_capacity(8 + NONCE_LEN + ciphertext.len());
+        file_bytes.extend_from_slice(&exp_bytes);
         file_bytes.extend_from_slice(&nonce);
         file_bytes.extend_from_slice(&ciphertext);
 
@@ -76,20 +79,26 @@ impl Session {
         let path = Self::session_path(&key)?;
 
         let file_bytes = std::fs::read(&path).context("no active session found")?;
-        let Some((nonce, ciphertext)) = file_bytes.split_first_chunk::<NONCE_LEN>() else {
+        let Some((exp_bytes, rest)) = file_bytes.split_first_chunk::<8>() else {
+            bail!("corrupted session file");
+        };
+        let Some((nonce, ciphertext)) = rest.split_first_chunk::<NONCE_LEN>() else {
             bail!("corrupted session file");
         };
 
         let plaintext = Zeroizing::new(
             cipher
-                .decrypt(&XNonce::from(*nonce), ciphertext)
+                .decrypt(
+                    &XNonce::from(*nonce),
+                    Payload {
+                        msg: ciphertext,
+                        aad: exp_bytes,
+                    },
+                )
                 .context("invalid or corrupted session")?,
         );
 
-        let Some((exp_bytes, rest)) = plaintext.split_first_chunk::<8>() else {
-            bail!("corrupted session payload");
-        };
-        let Ok(vault_key_bytes): Result<[u8; KEY_LEN], _> = rest.try_into() else {
+        let Ok(vault_key_bytes): Result<[u8; KEY_LEN], _> = plaintext.as_slice().try_into() else {
             bail!("corrupted session payload");
         };
         if current_timestamp_secs() >= u64::from_le_bytes(*exp_bytes) {
@@ -115,17 +124,45 @@ impl Session {
         }
     }
 
-    /// Path of the session file on disk. File name is a hash of the key (first 16 chars) to avoid conflicts of multiple shells.
-    fn session_path(key: &[u8]) -> Result<PathBuf> {
+    /// Removes all expired session files from disk.
+    pub fn cleanup() -> Result<()> {
+        let entries = match std::fs::read_dir(Self::sessions_dir()?) {
+            Ok(entries) => entries,
+            Err(err) if err.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(err) => return Err(err.into()),
+        };
+
+        let now = current_timestamp_secs();
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.extension().and_then(|e| e.to_str()) != Some("session") {
+                continue;
+            }
+            let Ok(bytes) = std::fs::read(&path) else {
+                continue;
+            };
+            let Some((exp_bytes, _)) = bytes.split_first_chunk::<8>() else {
+                continue;
+            };
+            if now >= u64::from_le_bytes(*exp_bytes) {
+                let _ = std::fs::remove_file(&path);
+            }
+        }
+        Ok(())
+    }
+
+    fn sessions_dir() -> Result<PathBuf> {
         let base = dirs::runtime_dir()
             .or_else(dirs::cache_dir)
             .or_else(dirs::data_local_dir)
             .context("could not find a directory for session storage")?;
+        Ok(base.join(APP_ID).join("sessions"))
+    }
+
+    /// Path of the session file on disk. File name is a hash of the key (first 16 chars) to avoid conflicts of multiple shells.
+    fn session_path(key: &[u8]) -> Result<PathBuf> {
         let id = hex::encode(&Sha256::digest(key)[..16]);
-        Ok(base
-            .join(APP_ID)
-            .join("sessions")
-            .join(format!("{id}.session")))
+        Ok(Self::sessions_dir()?.join(format!("{id}.session")))
     }
 }
 
@@ -264,5 +301,20 @@ mod tests {
         assert!(Session::load(&key_a).is_err());
         assert_eq!(*Session::load(&key_b).unwrap(), [0xBB; KEY_LEN]);
         Session::destroy(&key_b).unwrap();
+    }
+
+    #[test]
+    fn cleanup_removes_expired_and_keeps_active_sessions() {
+        let active = Session::create(&[0xCC; KEY_LEN], DEFAULT_SESSION_TTL).unwrap();
+        let expired_path = Session::sessions_dir()
+            .unwrap()
+            .join("expired_test.session");
+        std::fs::write(&expired_path, 1u64.to_le_bytes()).unwrap();
+
+        Session::cleanup().unwrap();
+
+        assert!(!expired_path.exists());
+        assert_eq!(*Session::load(&active).unwrap(), [0xCC; KEY_LEN]);
+        Session::destroy(&active).unwrap();
     }
 }
