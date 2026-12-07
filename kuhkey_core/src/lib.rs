@@ -17,6 +17,7 @@ use ::dirs::data_dir;
 
 pub mod auth;
 pub mod generator;
+pub mod session;
 
 pub const APP_ID: &str = "de.kuhkey";
 
@@ -24,7 +25,7 @@ const MAGIC_BYTES: [u8; 4] = *b"KUHV";
 const VAULT_VERSION: u32 = 1;
 const NONCE_LEN: usize = 24; // 24 for XChaCha20 (12 for AES-GCM)
 const SALT_LEN: usize = 16; // 16 for Argon2
-const KEY_LEN: usize = 32;
+pub const KEY_LEN: usize = 32;
 
 /// MAGIC_BYTES + VERSION + UUID + NONCE + SALT + KdFParams + Timestamps + entries count + name length (u8).
 /// The variable-length vault name follows directly after.
@@ -242,7 +243,7 @@ impl Entry {
     }
 }
 
-fn current_timestamp_secs() -> u64 {
+pub(crate) fn current_timestamp_secs() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -547,12 +548,25 @@ impl VaultLocked {
         Self::from_bytes(&bytes)
     }
 
+    /// Derives the 32-byte encryption key for this vault from `password` using its stored salt and KDF parameters.
+    pub fn derive_key(&self, password: &str) -> Result<Zeroizing<[u8; KEY_LEN]>> {
+        derive_key(
+            password.as_bytes(),
+            &self.header.salt,
+            self.header.kdf_params,
+        )
+    }
+
     /// Decrypts a locked vault. Fails on a wrong password or a modified vault.
     pub fn unlock(&self, password: &str) -> Result<VaultUnlocked> {
+        let key = self.derive_key(password)?;
+        self.unlock_with_key(&key)
+    }
+
+    /// Decrypts a locked vault directly with a pre-derived 32-byte key (skips Argon2).
+    pub fn unlock_with_key(&self, key: &[u8; KEY_LEN]) -> Result<VaultUnlocked> {
         let header = &self.header;
-        let key = derive_key(password.as_bytes(), &header.salt, header.kdf_params)?;
         let cipher = XChaCha20Poly1305::new_from_slice(&key[..])?;
-        drop(key); // explicit drop
 
         let header_bytes = header.to_bytes();
         let plaintext = Zeroizing::new(
@@ -603,6 +617,19 @@ impl VaultUnlocked {
             header: VaultHeader::new(name, KdfParams::default())?,
             entries: Vec::new(),
         })
+    }
+
+    #[cfg(test)]
+    pub(crate) fn new_for_test(name: &str) -> Self {
+        let fast_kdf = KdfParams {
+            m_cost: 8,
+            t_cost: 1,
+            p_cost: 1,
+        };
+        Self {
+            header: VaultHeader::new(name, fast_kdf).unwrap(),
+            entries: Vec::new(),
+        }
     }
 
     /// Returns the vault's name.
@@ -670,13 +697,27 @@ impl VaultUnlocked {
     pub fn lock(&self, password: &str) -> Result<VaultLocked> {
         // Keep id, name and kdf params of the vault, only salt and nonce are renewed
         let mut header = self.header.clone();
-        header.entries_count = self.entries.len() as u32;
         getrandom::fill(&mut header.salt)?;
-        getrandom::fill(&mut header.nonce)?;
 
         let key = derive_key(password.as_bytes(), &header.salt, header.kdf_params)?;
+        self.encrypt_with_header(header, &key)
+    }
+
+    /// Encrypts the entries directly with a pre-derived 32-byte key (skips Argon2).
+    /// Keeps the existing salt so `key` (and the original password) remain valid, and generates a fresh random nonce.
+    pub fn lock_with_key(&self, key: &[u8; KEY_LEN]) -> Result<VaultLocked> {
+        self.encrypt_with_header(self.header.clone(), key)
+    }
+
+    fn encrypt_with_header(
+        &self,
+        mut header: VaultHeader,
+        key: &[u8; KEY_LEN],
+    ) -> Result<VaultLocked> {
+        header.entries_count = self.entries.len() as u32;
+        getrandom::fill(&mut header.nonce)?;
+
         let cipher = XChaCha20Poly1305::new_from_slice(&key[..])?;
-        drop(key); // explicit drop
 
         // Each entry is prefixed with its u32 length so unlock_vault can split them again.
         // Capacity is reserved up front so no unzeroized copies are left behind by reallocations.
@@ -1411,5 +1452,27 @@ mod tests {
         // The header is still intact so reading succeeds, but the auth tag no longer matches
         let locked = VaultLocked::read_from_disk(&path).unwrap();
         assert!(locked.unlock("master").is_err());
+    }
+
+    #[test]
+    fn unlock_and_lock_with_key_roundtrip() {
+        let locked = locked_vault();
+        let key = locked.derive_key("master").unwrap();
+
+        let mut unlocked = locked.unlock_with_key(&key).unwrap();
+        unlocked.add_entry(Entry::new("GitHub", "gh", "octo", "github.com", ""));
+
+        let relocked = unlocked.lock_with_key(&key).unwrap();
+        assert_eq!(relocked.header.salt, locked.header.salt);
+        assert_ne!(relocked.header.nonce, locked.header.nonce);
+
+        assert_eq!(relocked.unlock_with_key(&key).unwrap().entries.len(), 3);
+        assert_eq!(relocked.unlock("master").unwrap().entries.len(), 3);
+    }
+
+    #[test]
+    fn unlock_with_key_rejects_wrong_key() {
+        let locked = locked_vault();
+        assert!(locked.unlock_with_key(&[0u8; KEY_LEN]).is_err());
     }
 }
