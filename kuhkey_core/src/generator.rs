@@ -314,8 +314,9 @@ pub fn generate_passphrase(opts: &PassphraseOptions) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use crate::generator::{
-        LOOKALIKES, LOWERCASE, NUMBERS, PasswordOptions, SYMBOLS, UPPERCASE, USERNAME_SEPARATOR,
-        UsernameOptions, generate_password, generate_random_seed, generate_username,
+        LOOKALIKES, LOWERCASE, NUMBERS, PASSPHRASE_MAX_WORD_LENGTH, PassphraseOptions,
+        PasswordOptions, SYMBOLS, UPPERCASE, USERNAME_SEPARATOR, UsernameOptions, WordCase,
+        generate_passphrase, generate_password, generate_random_seed, generate_username,
         password_has_reqs, random_numbers,
     };
 
@@ -653,5 +654,171 @@ mod tests {
             assert_eq!(nums.len(), len);
             assert_eq!(count_digits(&nums), len, "non digit in {nums}");
         }
+    }
+
+    //passphrase generator
+
+    fn spaced(word_count: usize, case: WordCase, number: bool) -> PassphraseOptions {
+        PassphraseOptions {
+            word_count,
+            case,
+            number,
+            seperator: Some(' '),
+        }
+    }
+
+    #[test]
+    fn passphrase_has_requested_word_count() {
+        for word_count in [1, 2, 3, 8, 50] {
+            let opts = spaced(word_count, WordCase::Lower, false);
+            let phrase = generate_passphrase(&opts).unwrap();
+            assert_eq!(
+                phrase.split(' ').count(),
+                word_count,
+                "wrong amount of words in {phrase}"
+            );
+        }
+    }
+
+    #[test]
+    fn passphrase_words_respect_length_limits() {
+        let opts = spaced(5, WordCase::Lower, false);
+        for _ in 0..RUNS {
+            let phrase = generate_passphrase(&opts).unwrap();
+            for word in phrase.split(' ') {
+                assert!(
+                    (3..=PASSPHRASE_MAX_WORD_LENGTH).contains(&word.len()),
+                    "bad word length of {word:?} in {phrase}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn passphrase_applies_lower_case() {
+        let opts = spaced(4, WordCase::Lower, false);
+        for _ in 0..RUNS {
+            let phrase = generate_passphrase(&opts).unwrap();
+            assert!(!phrase.chars().any(char::is_uppercase), "upper in {phrase}");
+        }
+    }
+
+    #[test]
+    fn passphrase_applies_upper_case() {
+        let opts = spaced(4, WordCase::Upper, false);
+        for _ in 0..RUNS {
+            let phrase = generate_passphrase(&opts).unwrap();
+            assert!(!phrase.chars().any(char::is_lowercase), "lower in {phrase}");
+        }
+    }
+
+    #[test]
+    fn passphrase_capitalizes_every_word() {
+        let opts = spaced(4, WordCase::Capitalized, false);
+        for _ in 0..RUNS {
+            let phrase = generate_passphrase(&opts).unwrap();
+            for word in phrase.split(' ') {
+                let mut chars = word.chars();
+                assert!(
+                    chars.next().is_some_and(char::is_uppercase),
+                    "{word} is not capitalized in {phrase}"
+                );
+                assert!(!chars.any(char::is_uppercase), "extra upper in {phrase}");
+            }
+        }
+    }
+
+    #[test]
+    fn passphrase_without_separator_joins_words_directly() {
+        let opts = PassphraseOptions {
+            word_count: 4,
+            seperator: None,
+            ..Default::default()
+        };
+        for _ in 0..RUNS {
+            let phrase = generate_passphrase(&opts).unwrap();
+            assert!(
+                phrase.chars().all(|c| c.is_ascii_alphabetic()),
+                "separator in {phrase}"
+            );
+            // every word is capitalized, so this counts the words
+            let words = phrase.chars().filter(|c| c.is_uppercase()).count();
+            assert_eq!(words, 4, "wrong amount of words in {phrase}");
+        }
+    }
+
+    #[test]
+    fn passphrase_uses_custom_separator() {
+        for seperator in ['_', '.', '#', '·'] {
+            let opts = PassphraseOptions {
+                word_count: 4,
+                seperator: Some(seperator),
+                ..Default::default()
+            };
+            let phrase = generate_passphrase(&opts).unwrap();
+            let seps = phrase.chars().filter(|&c| c == seperator).count();
+            assert_eq!(seps, 3, "wrong amount of separators in {phrase}");
+        }
+    }
+
+    #[test]
+    fn passphrase_has_no_digits_when_number_off() {
+        let opts = spaced(4, WordCase::Lower, false);
+        for _ in 0..RUNS {
+            let phrase = generate_passphrase(&opts).unwrap();
+            assert_eq!(count_digits(&phrase), 0, "number in {phrase}");
+        }
+    }
+
+    #[test]
+    fn passphrase_adds_one_digit_at_the_end_of_a_word() {
+        let opts = spaced(4, WordCase::Lower, true);
+        for _ in 0..RUNS {
+            let phrase = generate_passphrase(&opts).unwrap();
+            assert_eq!(count_digits(&phrase), 1, "not one number in {phrase}");
+            assert!(
+                phrase
+                    .split(' ')
+                    .any(|word| word.ends_with(|c: char| c.is_ascii_digit())),
+                "number is not at the end of a word in {phrase}"
+            );
+        }
+    }
+
+    #[test]
+    fn passphrase_digit_can_land_on_any_word() {
+        let opts = spaced(3, WordCase::Lower, true);
+        let mut seen = [false; 3];
+        // chance that one of 3 words is never picked in 200 runs is basically 0
+        for _ in 0..200 {
+            let phrase = generate_passphrase(&opts).unwrap();
+            let index = phrase
+                .split(' ')
+                .position(|word| count_digits(word) > 0)
+                .unwrap();
+            seen[index] = true;
+        }
+        assert_eq!(seen, [true; 3], "number never landed on some word");
+    }
+
+    #[test]
+    fn passphrases_are_unique() {
+        let opts = PassphraseOptions::default();
+        let a = generate_passphrase(&opts).unwrap();
+        let b = generate_passphrase(&opts).unwrap();
+        assert_ne!(a, b);
+    }
+
+    #[test]
+    fn passphrase_needs_at_least_one_word() {
+        let mut opts = PassphraseOptions {
+            word_count: 0,
+            ..Default::default()
+        };
+        assert!(generate_passphrase(&opts).is_err());
+
+        opts.word_count = 1;
+        let phrase = generate_passphrase(&opts).unwrap();
+        assert!(!phrase.contains('-'), "separator in {phrase}");
     }
 }
