@@ -1,31 +1,46 @@
+#[cfg(not(target_arch = "wasm32"))]
 use std::process::{Command, Stdio};
+#[cfg(not(target_arch = "wasm32"))]
 use std::{thread, time::Duration};
+#[cfg(target_arch = "wasm32")]
+use std::sync::Arc;
 
+#[cfg(not(target_arch = "wasm32"))]
 use cli_clipboard::ClipboardProvider;
 
 pub const CLIPBOARD_CLEAR_ARG: &str = "--internal-clear-clipboard";
 
 pub struct KuhKeyClipboard {
     // Cargo yells on Linux that this clipboard is never used, even though it is used everywhere else except linux...
+    #[cfg(not(target_arch = "wasm32"))]
     #[allow(dead_code)]
     clipboard: cli_clipboard::ClipboardContext,
+    #[cfg(target_arch = "wasm32")]
+    clipboard: Arc<clipawl::Clipboard>,
 }
 
 impl KuhKeyClipboard {
     /// Create a new KuhKey Clipboard
     pub fn new() -> Option<Self> {
+        #[cfg(not(target_arch = "wasm32"))]
         let clipboard = cli_clipboard::ClipboardContext::new().ok()?;
+        #[cfg(target_arch = "wasm32")]
+        let clipboard = Arc::new(clipawl::Clipboard::new().ok()?);
+
         Some(Self { clipboard })
     }
 
     /// Put an item into the clipboard
     pub fn copy_item(&mut self, item: &str) -> Option<()> {
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(all(not(target_arch = "wasm32"), not(target_os = "linux")))]
         self.clipboard.set_contents(item.to_string()).ok()?;
 
         // Use custom clipboard implementation on linux
-        #[cfg(target_os = "linux")]
+        #[cfg(all(not(target_arch = "wasm32"), target_os = "linux"))]
         linux_copy_item(item).ok()?;
+
+        #[cfg(target_arch = "wasm32")]
+        self.wasm_write_clipboard(item.to_owned());
 
         Some(())
     }
@@ -35,6 +50,7 @@ impl KuhKeyClipboard {
     /// Use this when the user won't close the app before we try to clear the clipboard.
     ///
     /// So in the desktop app, web extension or tui
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn clear_clipboard_after_threaded(&self, time: Duration) {
         thread::spawn(move || {
             thread::sleep(time);
@@ -53,6 +69,7 @@ impl KuhKeyClipboard {
     /// Use this when it is okay to start the application in the background
     ///
     /// Best suited for the CLI
+    #[cfg(not(target_arch = "wasm32"))]
     pub fn clear_clipboard_after_detached(&self, time: Duration) {
         let Ok(current_exe) = std::env::current_exe() else {
             eprintln!("Failed to clear clipboard");
@@ -75,15 +92,28 @@ impl KuhKeyClipboard {
     ///
     /// This function is called by the other clearing functions after the timer runs out
     pub fn clear_clipboard(&mut self) {
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(all(not(target_arch = "wasm32"), not(target_os = "linux")))]
         let _ = self.clipboard.clear();
 
-        #[cfg(target_os = "linux")]
+        #[cfg(all(not(target_arch = "wasm32"), target_os = "linux"))]
         linux_clear_clipboard();
+
+        #[cfg(target_arch = "wasm32")]
+        self.wasm_write_clipboard(String::new());
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    fn wasm_write_clipboard(&self, text: String) {
+        let clipboard = Arc::clone(&self.clipboard);
+        wasm_bindgen_futures::spawn_local(async move {
+            if let Err(err) = clipboard.write(&text).await {
+                eprintln!("KuhKey was unable to update your clipboard: {err}");
+            }
+        });
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(not(target_arch = "wasm32"), target_os = "linux"))]
 fn linux_copy_item(item: &str) -> anyhow::Result<()> {
     use std::io::Write;
 
@@ -121,7 +151,7 @@ fn linux_copy_item(item: &str) -> anyhow::Result<()> {
     anyhow::bail!("No clipboard tool found, install `wl-clipboard`, `xclip` or `xsel`");
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(all(not(target_arch = "wasm32"), target_os = "linux"))]
 fn linux_clear_clipboard() {
     let candidates: &[(&str, &[&str])] = &[
         ("wl-copy", &["--clear"]),
@@ -146,7 +176,7 @@ fn linux_clear_clipboard() {
     eprintln!("KuhKey was unable to clear your clipboard");
 }
 
-#[cfg(test)]
+#[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
     use std::sync::Mutex;

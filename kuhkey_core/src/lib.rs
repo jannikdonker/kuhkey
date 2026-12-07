@@ -16,7 +16,6 @@ use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 use ::dirs::data_dir;
 
 pub mod auth;
-#[cfg(not(target_arch = "wasm32"))]
 pub mod clipboard;
 pub mod generator;
 pub mod session;

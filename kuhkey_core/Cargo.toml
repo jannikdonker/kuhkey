@@ -23,3 +23,7 @@ hex = "0.4.3"
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 cli-clipboard = "0.4.0"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+clipawl = "0.4.1"
+wasm-bindgen-futures = "0.4"
