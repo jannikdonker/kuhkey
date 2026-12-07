@@ -619,19 +619,6 @@ impl VaultUnlocked {
         })
     }
 
-    #[cfg(test)]
-    pub(crate) fn new_for_test(name: &str) -> Self {
-        let fast_kdf = KdfParams {
-            m_cost: 8,
-            t_cost: 1,
-            p_cost: 1,
-        };
-        Self {
-            header: VaultHeader::new(name, fast_kdf).unwrap(),
-            entries: Vec::new(),
-        }
-    }
-
     /// Returns the vault's name.
     pub fn get_name(&self) -> &str {
         &self.header.name
@@ -757,6 +744,20 @@ fn derive_key(password: &[u8], salt: &[u8], p: KdfParams) -> Result<Zeroizing<[u
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    impl VaultUnlocked {
+        pub(crate) fn new_for_test(name: &str) -> Self {
+            let fast_kdf = KdfParams {
+                m_cost: 8,
+                t_cost: 1,
+                p_cost: 1,
+            };
+            Self {
+                header: VaultHeader::new(name, fast_kdf).unwrap(),
+                entries: Vec::new(),
+            }
+        }
+    }
 
     #[test]
     fn from_timestamp_roundtrips_normal_values() {
