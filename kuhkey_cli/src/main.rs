@@ -213,7 +213,11 @@ fn cli_unlock(id: Option<&str>, name: Option<&str>) -> anyhow::Result<()> {
         stdin().read_line(&mut input)?;
 
         match input.trim() {
-            "1" => println!("TODO: search"),
+            "1" => {
+                if cli_search(&vault)? {
+                    return Ok(());
+                }
+            }
             "2" => cli_add_entry(&mut vault, &password)?,
             "q" | "" => return Ok(()),
             _ => println!("Invalid option"),
@@ -236,6 +240,82 @@ fn cli_add_entry(vault: &mut VaultUnlocked, master_password: &str) -> anyhow::Re
 
     println!("{}", format!("Entry {} added", name.as_str()).green());
     Ok(())
+}
+
+/// Searches entry names and urls, lets the user pick one and copy its fields.
+/// Returns true if the user chose to quit
+fn cli_search(vault: &VaultUnlocked) -> anyhow::Result<bool> {
+    let query = prompt("Search:")?.to_lowercase();
+    let found: Vec<&Entry> = vault
+        .get_entries()
+        .iter()
+        .filter(|e| {
+            e.get_name().to_lowercase().contains(&query)
+                || e.get_url().to_lowercase().contains(&query)
+        })
+        .collect();
+
+    loop {
+        for (i, e) in found.iter().enumerate() {
+            println!("  {}) {} ({})", i + 1, e.get_name(), e.get_url());
+        }
+        println!("  b) Back\n  q) Quit");
+
+        let input = prompt("Select an entry:")?;
+        let entry = match input.as_str() {
+            "b" => return Ok(false),
+            "q" => return Ok(true),
+            n => match n
+                .parse::<usize>()
+                .ok()
+                .and_then(|n| found.get(n.checked_sub(1)?))
+            {
+                Some(e) => e,
+                None => {
+                    println!("Invalid option");
+                    continue;
+                }
+            },
+        };
+
+        let fields = [
+            ("Name", entry.get_name()),
+            ("Username", entry.get_username()),
+            ("Password", entry.get_password()),
+            ("URL", entry.get_url()),
+            ("Notes", entry.get_notes()),
+        ];
+
+        loop {
+            for (i, (label, value)) in fields.iter().enumerate() {
+                let value = if *label == "Password" { "******" } else { value };
+                println!("  {}) {label}: {value}", i + 1);
+            }
+            println!("  b) Back\n  q) Quit");
+
+            let input = prompt("Copy which field?")?;
+            let (label, value) = match input.as_str() {
+                "b" => break,
+                "q" => return Ok(true),
+                n => match n
+                    .parse::<usize>()
+                    .ok()
+                    .and_then(|n| fields.get(n.checked_sub(1)?))
+                {
+                    Some(f) => f,
+                    None => {
+                        println!("Invalid option");
+                        continue;
+                    }
+                },
+            };
+
+            match copy_to_clipboard(value) {
+                Ok(_) => println!("{}", format!("{label} copied").green()),
+                Err(e) => println!("{}", format!("Failed to copy: {e}").red()),
+            }
+        }
+    }
 }
 
 /// Prints `label` and returns the trimmed line the user entered, zeroized on drop
@@ -447,6 +527,13 @@ fn cli_gen_username(
 
     println!("Your username: \n{}", username);
     Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn copy_to_clipboard(text: &str) -> anyhow::Result<()> {
+    cli_clipboard::ClipboardContext::new()
+        .and_then(|mut c| c.set_contents(text.to_owned()))
+        .map_err(|e| anyhow::anyhow!("{e}"))
 }
 
 #[cfg(target_os = "linux")]
