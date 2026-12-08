@@ -1,9 +1,10 @@
 use axum::{
     Json, Router,
-    extract::{FromRef, FromRequestParts, State},
+    extract::{ConnectInfo, FromRef, FromRequestParts, State},
     http::request::Parts,
 };
 use kuhkey_core::auth::RawBearerToken;
+use maxminddb::{Reader, geoip2};
 use reqwest::{StatusCode, header::AUTHORIZATION};
 use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -18,10 +19,12 @@ use zeroize::{Zeroize, ZeroizeOnDrop};
 const BASE_VAULT_PATH: &str = "temp/vaults";
 const DATABASE_PATH: &str = "temp/kuhkey_server.db";
 const FILE_EXTENSION: &str = "barn";
+const GEOIP_PATH: &str = "temp/dbip-country-lite.mmdb";
 
 #[derive(Clone)]
 struct AppState {
     connection: Arc<Mutex<Connection>>,
+    geoip: Arc<Reader<Vec<u8>>>,
 }
 
 pub struct AuthUser {
@@ -454,10 +457,48 @@ async fn db_sync_vault(
     Ok(Json(synced_vault))
 }
 
+/// GET /api/v1/get_country
+// TODO: only for testing on a real server, remove once country_id gets stored on create_user
+async fn get_country(
+    State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+) -> Result<Json<String>, StatusCode> {
+    let ip = addr.ip();
+
+    // search the ip in the db
+    let result = match state.geoip.lookup(ip) {
+        Ok(result) => result,
+        Err(_) => return Err(StatusCode::INTERNAL_SERVER_ERROR),
+    };
+
+    // read the country data from the entry
+    let data: Option<geoip2::Country> = match result.decode() {
+        Ok(data) => data,
+        Err(_) => return Err(StatusCode::INTERNAL_SERVER_ERROR),
+    };
+
+    // no entry for this ip, e.g. 127.0.0.1 when testing localy
+    let Some(data) = data else {
+        return Err(StatusCode::NOT_FOUND);
+    };
+
+    // entry found but no country code in it
+    let Some(code) = data.country.iso_code else {
+        return Err(StatusCode::NOT_FOUND);
+    };
+
+    Ok(Json(code.to_string()))
+}
+
 /// Handles routing
 fn app(conn: Connection) -> Router {
+    // load the db once at startup
+    let geoip = Reader::open_readfile(GEOIP_PATH)
+        .expect("geoip db missing, run kuhkey_server/get_geoip.ps1");
+
     let state = AppState {
         connection: Arc::new(Mutex::new(conn)),
+        geoip: Arc::new(geoip),
     };
     Router::new()
         .route(
@@ -489,6 +530,7 @@ fn app(conn: Connection) -> Router {
             axum::routing::get(db_is_sync_needed),
         )
         .route("/api/v1/sync_vault", axum::routing::post(db_sync_vault))
+        .route("/api/v1/get_country", axum::routing::get(get_country))
         .with_state(state)
 }
 
@@ -508,9 +550,12 @@ pub async fn start_server() -> rusqlite::Result<()> {
         .expect("failed to bind port 8080");
 
     tracing::info!("KuhKey server listening on http://{addr}");
-    axum::serve(listener, app(connection))
-        .await
-        .expect("server error");
+    axum::serve(
+        listener,
+        app(connection).into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await
+    .expect("server error");
 
     Ok(())
 }
