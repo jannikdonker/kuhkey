@@ -15,6 +15,8 @@ use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 use ::dirs::data_dir;
 
+use std::io::Read;
+
 pub mod auth;
 pub mod generator;
 pub mod session;
@@ -31,6 +33,8 @@ pub const KEY_LEN: usize = 32;
 /// The variable-length vault name follows directly after.
 const HEADER_FIXED_LEN: usize = 4 + 4 + 16 + NONCE_LEN + SALT_LEN + 12 + 3 * 8 + 4 + 1;
 
+// fixed part + longest possible name = 360 bytes
+const HEADER_MAX_LEN: usize = HEADER_FIXED_LEN + MAX_VAULT_NAME_LEN;
 /// The name length is stored as a u8
 const MAX_VAULT_NAME_LEN: usize = u8::MAX as usize;
 
@@ -475,6 +479,16 @@ impl VaultHeader {
             name,
         };
         Ok((header, payload))
+    }
+    /// reads only the header part of the file, not the whole vault
+    pub fn read_from_disk(path: &Path) -> Result<Self> {
+        let file = std::fs::File::open(path)?;
+        let mut bytes = Vec::new();
+        // should be very performant because of file take, since we only get max 360 bytes back
+        file.take(HEADER_MAX_LEN as u64).read_to_end(&mut bytes)?;
+
+        let (header, _) = Self::from_bytes(&bytes)?;
+        Ok(header)
     }
 }
 
@@ -1453,6 +1467,62 @@ mod tests {
         // The header is still intact so reading succeeds, but the auth tag no longer matches
         let locked = VaultLocked::read_from_disk(&path).unwrap();
         assert!(locked.unlock("master").is_err());
+    }
+
+    #[test]
+    fn header_read_from_disk_matches_full_read() {
+        let dir = TempDir::new();
+        let path = locked_vault()
+            .write_to_disk(Some(&dir.0.join("vault.barn")))
+            .unwrap();
+
+        let h = VaultHeader::read_from_disk(&path).unwrap();
+        let full = VaultLocked::read_from_disk(&path).unwrap();
+        assert_eq!(h.to_bytes(), full.get_header().to_bytes());
+    }
+
+    #[test]
+    fn header_read_from_disk_works_on_file_smaller_than_max_len() {
+        let dir = TempDir::new();
+        let path = dir.0.join("vault.barn");
+        let mut h = header();
+        h.name.clear();
+        // only 105 bytes, way less than HEADER_MAX_LEN
+        std::fs::write(&path, h.to_bytes()).unwrap();
+
+        let r = VaultHeader::read_from_disk(&path).unwrap();
+        assert_eq!(r.get_id(), h.get_id());
+        assert_eq!(r.get_name(), "");
+    }
+
+    #[test]
+    fn header_read_from_disk_reads_max_len_name() {
+        let dir = TempDir::new();
+        let path = dir.0.join("vault.barn");
+        let mut h = header();
+        h.name = "a".repeat(MAX_VAULT_NAME_LEN);
+        // header is exactly HEADER_MAX_LEN, payload after it must be ignored
+        let mut bytes = h.to_bytes();
+        assert_eq!(bytes.len(), HEADER_MAX_LEN);
+        bytes.extend_from_slice(&[0xAB; 64]);
+        std::fs::write(&path, bytes).unwrap();
+
+        let r = VaultHeader::read_from_disk(&path).unwrap();
+        assert_eq!(r.get_name(), h.get_name());
+    }
+
+    #[test]
+    fn header_read_from_disk_rejects_non_vault_file() {
+        let dir = TempDir::new();
+        let path = dir.0.join("vault.barn");
+        std::fs::write(&path, b"definitely not a vault").unwrap();
+        assert!(VaultHeader::read_from_disk(&path).is_err());
+    }
+
+    #[test]
+    fn header_read_from_disk_rejects_missing_file() {
+        let dir = TempDir::new();
+        assert!(VaultHeader::read_from_disk(&dir.0.join("missing.barn")).is_err());
     }
 
     #[test]
