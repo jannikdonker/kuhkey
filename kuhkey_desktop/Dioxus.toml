@@ -1,0 +1,4 @@
+[bundle]
+identifier = "de.kuhkey"
+publisher = "KuhKey"
+icon = ["../assets/icons/icon-light-512.png"]
