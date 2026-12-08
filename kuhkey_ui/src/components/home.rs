@@ -116,7 +116,7 @@ pub fn Home(on_logout: EventHandler<()>) -> Element {
     let mut search = use_signal(String::new);
     let mut selected = use_signal(|| 0usize);
     let mut show_password = use_signal(|| false);
-    let mut editing = use_signal(|| None::<usize>);
+    let mut editing = use_signal(|| None::<Entry>);
 
     let query = search().to_lowercase();
     let filtered: Vec<(usize, Entry)> = entries()
@@ -132,38 +132,50 @@ pub fn Home(on_logout: EventHandler<()>) -> Element {
 
     let current = entries().get(selected()).cloned();
 
-    //TODO: make reusable for add-function
-    if let Some(idx) = editing() {
-        if let Some(entry) = entries().get(idx).cloned() {
-            return rsx! {
-                EditAdd {
-                    entry,
-                    on_save: move |updated: Entry| {
-                        //TODO: actually save in vault
-                        entries.write()[idx] = updated;
-                        editing.set(None);
-                    },
-                    on_cancel: move |_| editing.set(None),
-                }
-            };
-        }
+    if let Some(entry) = editing() {
+        return rsx! {
+            EditAdd {
+                entry,
+                on_save: move |updated: Entry| {
+                    //TODO: actually save in vault
+                    let mut list = entries.write();
+                    let idx = match list.iter().position(|e| e.get_id() == updated.get_id()) {
+                        Some(idx) => {
+                            list[idx] = updated;
+                            idx
+                        }
+                        None => {
+                            list.push(updated);
+                            list.len() -1
+                        }
+                    };
+                    selected.set(idx);
+                    show_password.set(false);
+                    editing.set(None);
+                },
+                on_cancel: move |_| editing.set(None),
+            }
+        };
     }
 
     rsx! {
         div { class: "h-screen bg-page text-fg flex gap-4 p-4",
             //left: search & entry list
             div { class: "w-64 shrink-0 flex flex-col gap-3",
-                aside { class: "flex-1 min-h-0 flex flex-col gap-3 border border-line rounded-xl p-3",                    //search & add-button
+                aside { class: "flex-1 min-h-0 flex flex-col gap-3 border border-line rounded-xl p-3",
+                //search & add-button
                     div { class: "flex items-stretch gap-3",
-                        Input {
-                            input_type: "search",
-                            placeholder: "🔍︎ Search",
-                            value: "{search}",
-                            oninput: move |e: FormEvent| search.set(e.value()),
+                        div { class: "flex-1 min-w-0 flex flex-col",
+                            Input {
+                                input_type: "search",
+                                placeholder: "🔍︎ Search",
+                                value: "{search}",
+                                oninput: move |e: FormEvent| search.set(e.value()),
+                            }
                         }
                         button {
-                            class: "px-3 flex items-center justify-center bg-brand-udder-pink rounded hover:bg-brand-udder-pink-hover text-brand-ink cursor-pointer",
-                            onclick: move |_| editing.set(Some(selected())),
+                            class: "px-3 flex items-center justify-center bg-brand-udder-pink rounded-xl hover:bg-brand-udder-pink-hover text-brand-ink cursor-pointer",
+                            onclick: move |_| editing.set(Some(Entry::new("", "", "", "", ""))),
                             "✚"
                         }
                     }
@@ -188,11 +200,11 @@ pub fn Home(on_logout: EventHandler<()>) -> Element {
                         }
                     }
                 }
-                //Logout button
+                //Lock button
                 button {
                     class: "w-full py-2 bg-brand-udder-pink hover:bg-brand-udder-pink-hover text-brand-ink rounded-xl cursor-pointer",
                     onclick: move |_| on_logout.call(()),
-                    "Logout"
+                    "Lock"
                 }
             }
 
@@ -213,7 +225,7 @@ pub fn Home(on_logout: EventHandler<()>) -> Element {
                         //edit button
                         Button {
                             class: "ml-auto self-start",
-                            onclick: move |_| editing.set(Some(selected())),
+                            onclick: move |_| editing.set(entries().get(selected()).cloned()),
                             "edit"
                         }
                     }
