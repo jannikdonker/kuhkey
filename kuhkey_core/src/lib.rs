@@ -18,6 +18,7 @@ use ::dirs::data_dir;
 use std::io::Read;
 
 pub mod auth;
+pub mod clipboard;
 pub mod generator;
 pub mod session;
 
