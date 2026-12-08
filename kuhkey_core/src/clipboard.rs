@@ -86,7 +86,7 @@ impl KuhKeyClipboard {
     fn clear_clipboard_os(&mut self, timer: Duration, agent: UserAgent) -> anyhow::Result<()> {
         // Wasm
         #[cfg(target_arch = "wasm32")]
-        return wasm_write_clipboard("", Some(timer))?;
+        return self.wasm_write_clipboard("", Some(timer));
 
         #[cfg(not(target_arch = "wasm32"))]
         if agent == UserAgent::Desktop {
