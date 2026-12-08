@@ -23,7 +23,7 @@ impl UnlockArgs {
     pub fn run(self) -> Result<()> {
         let vaults = load_vaults()?;
         if vaults.is_empty() {
-            bail!("No vaults found. Create one with `create` first.");
+            bail!("No vaults found. Create one with `vault create` first.");
         }
 
         let vault = if let Some(id) = self.id {

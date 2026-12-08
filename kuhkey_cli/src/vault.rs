@@ -30,7 +30,7 @@ pub fn load_vaults() -> Result<Vec<VaultLocked>> {
 /// Loads the vault key from the active CLI session.
 #[allow(dead_code)] // Used by upcoming vault entry commands
 pub fn check_unlocked() -> Result<Zeroizing<[u8; KEY_LEN]>> {
-    let env_key =
-        env::var(SESSION_ENV_VAR).context("KuhKey Vault not unlocked! Run `unlock` first.")?;
-    Session::load(&env_key).context("Failed to load session. Run `unlock` to unlock again.")
+    let env_key = env::var(SESSION_ENV_VAR)
+        .context("KuhKey Vault not unlocked! Run `vault unlock` first.")?;
+    Session::load(&env_key).context("Failed to load session. Run `vault unlock` to unlock again.")
 }

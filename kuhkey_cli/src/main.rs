@@ -8,7 +8,7 @@ use anyhow::Result;
 use clap::{Parser, Subcommand};
 use colored::Colorize;
 
-use crate::commands::{CreateArgs, GenArgs, GenUserArgs, ListArgs, LockArgs, UnlockArgs};
+use crate::commands::{GenArgs, GenUserArgs, VaultArgs};
 
 fn main() -> ExitCode {
     if let Err(err) = Cli::parse().command.run() {
@@ -27,17 +27,8 @@ struct Cli {
 
 #[derive(Debug, Subcommand)]
 enum Commands {
-    /// Create a new KuhKey Vault
-    Create(CreateArgs),
-
-    /// List all available Vaults
-    List(ListArgs),
-
-    /// Unlock your vault
-    Unlock(UnlockArgs),
-
-    /// Lock your vault and destroy the active session
-    Lock(LockArgs),
+    /// Manage KuhKey vaults
+    Vault(VaultArgs),
 
     /// Generate a new password
     Gen(GenArgs),
@@ -49,10 +40,7 @@ enum Commands {
 impl Commands {
     fn run(self) -> Result<()> {
         match self {
-            Commands::Create(args) => args.run(),
-            Commands::List(args) => args.run(),
-            Commands::Unlock(args) => args.run(),
-            Commands::Lock(args) => args.run(),
+            Commands::Vault(args) => args.run(),
             Commands::Gen(args) => args.run(),
             Commands::GenUser(args) => args.run(),
         }
@@ -62,7 +50,7 @@ impl Commands {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::commands::gen_password::DEFAULT_PASSWORD_LENGTH;
+    use crate::commands::{gen_password::DEFAULT_PASSWORD_LENGTH, vault::VaultCommands};
     use clap::CommandFactory;
     use kuhkey_core::generator::{UsernameOptions, WordCase};
 
@@ -73,24 +61,36 @@ mod tests {
     }
 
     #[test]
-    fn cli_create_requires_name() {
-        assert!(Cli::try_parse_from(["kuhkey", "create"]).is_err());
+    fn cli_vault_create_requires_name() {
+        assert!(Cli::try_parse_from(["kuhkey", "vault", "create"]).is_err());
 
-        let cli = Cli::try_parse_from(["kuhkey", "create", "personal"]).unwrap();
-        let Commands::Create(args) = cli.command else {
-            panic!("expected create subcommand");
+        let cli = Cli::try_parse_from(["kuhkey", "vault", "create", "personal"]).unwrap();
+        let Commands::Vault(VaultArgs {
+            command: VaultCommands::Create(args),
+        }) = cli.command
+        else {
+            panic!("expected vault create subcommand");
         };
         assert_eq!(args.name, "personal");
     }
 
     #[test]
-    fn cli_unlock_requires_id_or_name_exclusively() {
-        assert!(Cli::try_parse_from(["kuhkey", "unlock"]).is_err());
+    fn cli_vault_list_and_lock_parse() {
+        assert!(Cli::try_parse_from(["kuhkey", "vault", "list"]).is_ok());
+        assert!(Cli::try_parse_from(["kuhkey", "vault", "lock"]).is_ok());
+    }
+
+    #[test]
+    fn cli_vault_unlock_requires_id_or_name_exclusively() {
+        assert!(Cli::try_parse_from(["kuhkey", "vault", "unlock"]).is_err());
         assert!(
-            Cli::try_parse_from(["kuhkey", "unlock", "--id", "123", "--name", "personal"]).is_err()
+            Cli::try_parse_from([
+                "kuhkey", "vault", "unlock", "--id", "123", "--name", "personal"
+            ])
+            .is_err()
         );
-        assert!(Cli::try_parse_from(["kuhkey", "unlock", "--id", "123"]).is_ok());
-        assert!(Cli::try_parse_from(["kuhkey", "unlock", "--name", "personal"]).is_ok());
+        assert!(Cli::try_parse_from(["kuhkey", "vault", "unlock", "--id", "123"]).is_ok());
+        assert!(Cli::try_parse_from(["kuhkey", "vault", "unlock", "--name", "personal"]).is_ok());
     }
 
     #[test]
