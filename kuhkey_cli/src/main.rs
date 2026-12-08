@@ -1,463 +1,137 @@
-use std::{env, ffi::OsString, io::IsTerminal};
+mod commands;
 
-use anyhow::bail;
-use clap::{Parser, Subcommand, ValueEnum};
-use cli_clipboard::ClipboardProvider;
+use std::{env, process::ExitCode, thread, time::Duration};
+
+use anyhow::Result;
+use clap::{Parser, Subcommand};
 use colored::Colorize;
-use kuhkey_core::generator::{
-    PasswordOptions, UsernameOptions, WordCase, generate_password, generate_username,
-};
+use kuhkey_core::clipboard::{CLIPBOARD_CLEAR_ARG, KuhKeyClipboard};
 
-const DEFAULT_PASSWORD_LENGTH: usize = 16;
-pub const MINIMUM_PASSWORD_LENGTH: usize = 1;
-const ENVIRONMENT_VARIABLE_NAME: &str = "KUHKEY_CLI_KEY";
+use crate::commands::{CLIPBOARD_CLEAR_TIMEOUT, GenArgs, GenUserArgs, VaultArgs};
 
-// cli-seitiges enum weil core kein clap hat
-#[derive(Clone, Copy, ValueEnum)]
-enum CaseArg {
-    Lower,
-    Capitalized,
-    Upper,
-}
-
-impl CaseArg {
-    fn as_wordcase(self) -> WordCase {
-        match self {
-            CaseArg::Lower => WordCase::Lower,
-            CaseArg::Capitalized => WordCase::Capitalized,
-            CaseArg::Upper => WordCase::Upper,
+fn main() -> ExitCode {
+    if env::args().nth(1).as_deref() == Some(CLIPBOARD_CLEAR_ARG) {
+        let delay = env::args()
+            .nth(2)
+            .and_then(|s| s.parse::<u64>().ok())
+            .map(Duration::from_millis)
+            .unwrap_or(CLIPBOARD_CLEAR_TIMEOUT);
+        thread::sleep(delay);
+        if let Some(mut cb) = KuhKeyClipboard::new() {
+            cb.clear_clipboard_instantly();
         }
+        return ExitCode::SUCCESS;
     }
+
+    if let Err(err) = Cli::parse().command.run() {
+        eprintln!("{} {err:#}", "Error:".red().bold());
+        return ExitCode::FAILURE;
+    }
+    ExitCode::SUCCESS
 }
 
-#[derive(Parser)]
+#[derive(Debug, Parser)]
+#[command(version, about, propagate_version = true)]
 struct Cli {
     #[command(subcommand)]
-    commands: Commands,
+    command: Commands,
 }
 
-#[derive(Subcommand)]
+#[derive(Debug, Subcommand)]
 enum Commands {
-    /// Initialize a new KuhKey Vault
-    Init,
-
-    /// Unlock your vault
-    Unlock,
-
-    /// Add a password:
-    Add {
-        identifier: String,
-
-        #[arg(long = "generate", short = 'g')]
-        generate: bool,
-    },
+    /// Manage KuhKey vaults
+    Vault(VaultArgs),
 
     /// Generate a new password
-    Gen {
-        /// Put the password into the users clipboard after generating
-        #[arg(long = "copy", short = 'c')]
-        copy: bool,
-
-        /// The length of the password
-        #[arg(long = "len")]
-        length: Option<usize>,
-
-        /// Include uppercase characters
-        #[arg(long = "upper", short = 'u')]
-        uppercase: bool,
-
-        /// Include lowercase characters
-        #[arg(long = "lower", short = 'l')]
-        lowercase: bool,
-
-        /// Include numbers
-        #[arg(long = "numbers", short = 'n')]
-        numbers: bool,
-
-        /// Include symbols
-        #[arg(long = "symbols", short = 's')]
-        symbols: bool,
-
-        /// Exclude look alikes
-        #[arg(long = "no-alikes")]
-        exclude_lookalikes: bool,
-    },
+    Gen(GenArgs),
 
     /// Generate a new username
-    GenUser {
-        /// Put the username into the users clipboard after generating
-        #[arg(long = "copy", short = 'c')]
-        copy: bool,
-
-        /// max len of the username
-        #[arg(long = "len")]
-        max_length: Option<usize>,
-
-        /// how many words
-        #[arg(long = "words", short = 'w')]
-        word_count: Option<usize>,
-
-        /// casing of the words
-        #[arg(long = "case", value_enum)]
-        case: Option<CaseArg>,
-
-        /// put a "_" between the words
-        #[arg(long = "separator", short = 's')]
-        separator: bool,
-
-        /// add random numbers to the username
-        #[arg(long = "numbers", short = 'n')]
-        numbers: bool,
-
-        /// put the numbers in front instead of the end
-        #[arg(long = "front", short = 'f')]
-        numbers_front: bool,
-
-        /// how many numbers
-        #[arg(long = "num-len")]
-        numbers_len: Option<usize>,
-    },
-
-    /// Get the password for a given identifier
-    ///
-    /// An optional `--copy` puts the password into your clipboard
-    ///
-    /// `./kuhkey_cli get --copy github`
-    ///
-    /// Retrives the password for github and puts it into your clipboard
-    Get {
-        /// Identifier for the password entry
-        identifier: String,
-
-        /// Copy the password directly to the clipboard
-        #[arg(long)]
-        copy: bool,
-    },
+    GenUser(GenUserArgs),
 }
 
-fn main() -> anyhow::Result<()> {
-    let cli = Cli::parse();
-
-    match &cli.commands {
-        Commands::Init => {
-            println!("Init kuh key")
+impl Commands {
+    fn run(self) -> Result<()> {
+        match self {
+            Commands::Vault(args) => args.run(),
+            Commands::Gen(args) => args.run(),
+            Commands::GenUser(args) => args.run(),
         }
-        Commands::Unlock => cli_unlock()?,
-        Commands::Add {
-            identifier,
-            generate,
-        } => cli_add_entry(identifier, *generate)?,
-        Commands::Gen {
-            copy,
-            length,
-            uppercase,
-            lowercase,
-            numbers,
-            symbols,
-            exclude_lookalikes,
-        } => {
-            let length = length.unwrap_or(DEFAULT_PASSWORD_LENGTH);
-
-            cli_gen_password(
-                *copy,
-                length,
-                *uppercase,
-                *lowercase,
-                *numbers,
-                *symbols,
-                *exclude_lookalikes,
-            )?
-        }
-        Commands::Get { identifier, copy } => {
-            println!(
-                "Searching password for {} - Copy to clipboard: {copy}",
-                identifier
-            );
-        }
-        Commands::GenUser {
-            copy,
-            max_length,
-            word_count,
-            case,
-            separator,
-            numbers,
-            numbers_front,
-            numbers_len,
-        } => cli_gen_username(
-            *copy,
-            *max_length,
-            *word_count,
-            *case,
-            *separator,
-            *numbers,
-            *numbers_front,
-            *numbers_len,
-        )?,
     }
-
-    Ok(())
 }
 
-/// Unlock the kuh key vault by placing an environment variable in the shells process
-///
-/// This function first checks, whether or not the user ran this command directly:
-///
-/// `./kuhkey_cli unlock`
-///
-/// If yes, we bail early because we can not create such an env variable:
-///
-/// By running the command directly, the shell starts a child process where any env var we created
-///
-/// gets destroyed as soon as the command is done executing.
-///
-/// Since we need the env var to stick around as long as the user uses the shell, we need to create it another way:
-///
-/// `eval $(...)`
-///
-/// This runs the `unlock` command as the shell itself and places the env var in the shells memory
-///
-/// Other functions that require the vault to be unlocked can now check for this env var to be sure
-///
-/// the user is authenticated
-///
-/// The environment variable gets destroyed as soon as the user closes the shell
-fn cli_unlock() -> anyhow::Result<()> {
-    // User ran `kuhkey_cli unlock` directly
-    // => Exit the application
-    if std::io::stdout().is_terminal() {
-        eprintln!(
-            "Warning: You ran `kuhkey_cli unlock` directly and the session can not be saved."
-        );
-        eprintln!("Run this instead to unlock your current shell: \n");
-        // TODO: Obviously temporary fix :)
-        eprintln!("   eval $(cargo r --bin kuhkey_cli unlock)");
-        bail!("{}", "Ran unlock command from terminal".red());
-    }
-
-    //TODO: Password/Key logic
-    eprintln!("TODO: Implement password/key logic");
-
-    let session_key = String::from("KUH_KEY_SESSION_KEY");
-    println!("export {}=\"{}\"", ENVIRONMENT_VARIABLE_NAME, session_key);
-
-    eprintln!("KuhKey Vault unlocked, welcome back :)");
-    Ok(())
-}
-
-/// Checks if the kuhkey env var exists
-///
-/// If yes, it contains the value of the env var
-fn check_unlocked() -> Option<OsString> {
-    env::var_os(ENVIRONMENT_VARIABLE_NAME)
-}
-
-// The generic parameter is necessary as T will be a WindowsClipboard on Windows or a MacClipboard on Mac...
-fn cli_gen_password(
-    copy: bool,
-    length: usize,
-    uppercase: bool,
-    lowercase: bool,
-    numbers: bool,
-    symbols: bool,
-    exclude_lookalikes: bool,
-) -> Result<(), anyhow::Error> {
-    if length < MINIMUM_PASSWORD_LENGTH {
-        let err = format!("InvalidPassword - Expected a minimum password length of {MINIMUM_PASSWORD_LENGTH}, found {length}").red();
-        bail!(err)
-    }
-
-    // Has the user supplied any options?
-    let user_options = [uppercase, lowercase, numbers, symbols].iter().any(|&b| b);
-
-    // TODO: Figure out how to clear the clipboard later
-    let clipboard = cli_clipboard::ClipboardContext::new().ok();
-
-    let options = if user_options {
-        PasswordOptions {
-            length,
-            uppercase,
-            lowercase,
-            numbers,
-            symbols,
-            exclude_lookalikes,
-        }
-    } else {
-        PasswordOptions {
-            length,
-            exclude_lookalikes,
-            ..Default::default()
-        }
-    };
-
-    let password = generate_password(&options);
-
-    let generated_password = match password {
-        Ok(p) => p,
-        Err(err) => {
-            println!("{:?}", err);
-            bail!("Unable to generate password");
-        }
-    };
-
-    if copy && clipboard.is_some() {
-        // Unwrap here is safe because we know from the check above that clipboard is some
-        #[cfg(not(target_os = "linux"))]
-        let res = clipboard.unwrap().set_contents(generated_password.clone());
-
-        #[cfg(target_os = "linux")]
-        let res = copy_to_clipboard(&generated_password);
-
-        match res {
-            Ok(_) => {
-                println!("{}", "The password is in your clipboard".green());
-            }
-            Err(_) => {
-                println!(
-                  "{}",
-                  "Failed to put the password into your clipboard! Maybe try again, or without the `--copy` flag"
-                      .red()
-              )
-            }
-        }
-    } else {
-        // Check if we landed here because the clipboard failed
-        if copy {
-            println!("It looks like KuhKey was unable to put the password into your clipboard");
-        }
-
-        println!("Your password: \n{}", generated_password)
-    }
-
-    Ok(())
-}
-
-fn cli_gen_username(
-    copy: bool,
-    max_length: Option<usize>,
-    word_count: Option<usize>,
-    case: Option<CaseArg>,
-    separator: bool,
-    numbers: bool,
-    numbers_front: bool,
-    numbers_len: Option<usize>,
-) -> anyhow::Result<()> {
-    // alles was der user nicht angibt kommt aus dem default
-    let def = UsernameOptions::default();
-    let opts = UsernameOptions {
-        max_length: max_length.unwrap_or(def.max_length),
-        word_count: word_count.unwrap_or(def.word_count),
-        case: case.map(CaseArg::as_wordcase).unwrap_or(def.case),
-        seperator: separator,
-        numbers,
-        numbers_front,
-        numbers_len: numbers_len.unwrap_or(def.numbers_len),
-    };
-
-    let username = match generate_username(&opts) {
-        Ok(u) => u,
-        Err(err) => bail!("{}", format!("Unable to generate username: {err}").red()),
-    };
-
-    if copy {
-        #[cfg(not(target_os = "linux"))]
-        let res = cli_clipboard::ClipboardContext::new()
-            .and_then(|mut c| c.set_contents(username.clone()));
-
-        #[cfg(target_os = "linux")]
-        let res = copy_to_clipboard(&username);
-
-        if res.is_ok() {
-            println!("{}", "The username is in your clipboard".green());
-            return Ok(());
-        }
-        println!("{}", "Failed to put the username into your clipboard".red());
-    }
-
-    println!("Your username: \n{}", username);
-    Ok(())
-}
-
-#[cfg(target_os = "linux")]
-fn copy_to_clipboard(text: &str) -> anyhow::Result<()> {
-    use std::{
-        io::Write,
-        process::{Command, Stdio},
-    };
-
-    // Try Wayland first, then X11 fallbacks
-    let candidates: &[(&str, &[&str])] = &[
-        ("wl-copy", &[]),
-        ("xclip", &["-selection", "clipboard"]),
-        ("xsel", &["--clipboard", "--input"]),
-    ];
-
-    for (bin, args) in candidates {
-        let Ok(mut child) = Command::new(bin)
-            .args(*args)
-            .stdin(Stdio::piped())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .spawn()
-        else {
-            continue; // binary not installed, try next
-        };
-
-        match child.stdin.take() {
-            Some(mut s) => s.write_all(text.as_bytes())?,
-            None => bail!("Could not write to child stdin"),
-        }
-
-        // Don't wait(): the tool forks/stays alive to serve the selection
-        return Ok(());
-    }
-    anyhow::bail!("No clipboard tool found (install wl-clipboard, xclip or xsel)")
-}
-
-fn cli_add_entry(_identifier: &str, _generate_password: bool) -> anyhow::Result<()> {
-    let Some(key) = check_unlocked() else {
-        bail!(
-            "{}",
-            "KuhKey Vault not unlocked! Run `./kuhkey_cli unlock` first!".red()
-        )
-    };
-
-    println!("Key of env var: {key:?}");
-
-    Ok(())
-}
 #[cfg(test)]
 mod tests {
-    use crate::{Cli, cli_gen_password};
+    use super::*;
+    use crate::commands::{gen_password::DEFAULT_PASSWORD_LENGTH, vault::VaultCommands};
     use clap::CommandFactory;
+    use kuhkey_core::generator::{UsernameOptions, WordCase};
 
     #[test]
     fn cli_args_are_valid() {
-        // should catch clap config mistakes (dup flags etc) without running anything
+        // Catches clap configuration mistakes (duplicate flags, bad requires, etc.)
         Cli::command().debug_assert();
     }
 
     #[test]
-    fn cli_gen_succeeds() {
-        assert!(cli_gen_password(false, 16, false, false, true, true, false).is_ok());
+    fn cli_vault_create_requires_name() {
+        assert!(Cli::try_parse_from(["kuhkey", "vault", "create"]).is_err());
+
+        let cli = Cli::try_parse_from(["kuhkey", "vault", "create", "personal"]).unwrap();
+        let Commands::Vault(VaultArgs {
+            command: VaultCommands::Create(args),
+        }) = cli.command
+        else {
+            panic!("expected vault create subcommand");
+        };
+        assert_eq!(args.name, "personal");
     }
 
     #[test]
-    fn cli_gen_zero_length_fails() {
-        assert!(cli_gen_password(false, 0, false, false, false, false, false).is_err());
+    fn cli_vault_list_and_lock_parse() {
+        assert!(Cli::try_parse_from(["kuhkey", "vault", "list"]).is_ok());
+        assert!(Cli::try_parse_from(["kuhkey", "vault", "lock"]).is_ok());
     }
 
     #[test]
-    fn cli_gen_no_upper_and_no_lower_fails() {
-        assert!(cli_gen_password(false, 16, false, false, false, false, false).is_ok());
+    fn cli_vault_unlock_requires_id_or_name_exclusively() {
+        assert!(Cli::try_parse_from(["kuhkey", "vault", "unlock"]).is_err());
+        assert!(
+            Cli::try_parse_from([
+                "kuhkey", "vault", "unlock", "--id", "123", "--name", "personal"
+            ])
+            .is_err()
+        );
+        assert!(Cli::try_parse_from(["kuhkey", "vault", "unlock", "--id", "123"]).is_ok());
+        assert!(Cli::try_parse_from(["kuhkey", "vault", "unlock", "--name", "personal"]).is_ok());
     }
 
     #[test]
-    fn cli_gen_too_short_for_classes_fails() {
-        assert!(cli_gen_password(false, 1, false, false, false, false, false).is_err());
+    fn cli_gen_parses_defaults_and_rejects_zero_length() {
+        let cli = Cli::try_parse_from(["kuhkey", "gen"]).unwrap();
+        let Commands::Gen(args) = cli.command else {
+            panic!("expected gen subcommand");
+        };
+        assert_eq!(args.length, DEFAULT_PASSWORD_LENGTH);
+        assert!(!args.clipboard.copy);
+
+        assert!(Cli::try_parse_from(["kuhkey", "gen", "--len", "0"]).is_err());
     }
 
     #[test]
-    fn cli_gen_password_length_one() {
-        assert!(cli_gen_password(false, 1, true, false, false, false, false).is_ok());
+    fn cli_gen_user_parses_defaults_and_enforces_number_flag_deps() {
+        let cli = Cli::try_parse_from(["kuhkey", "gen-user"]).unwrap();
+        let Commands::GenUser(args) = cli.command else {
+            panic!("expected gen-user subcommand");
+        };
+        let def = UsernameOptions::default();
+        assert_eq!(args.max_length, def.max_length);
+        assert_eq!(args.word_count, def.word_count);
+        assert_eq!(args.case, WordCase::Capitalized);
+        assert!(!args.numbers);
+
+        assert!(Cli::try_parse_from(["kuhkey", "gen-user", "--front"]).is_err());
+        assert!(Cli::try_parse_from(["kuhkey", "gen-user", "--num-len", "2"]).is_err());
+        assert!(Cli::try_parse_from(["kuhkey", "gen-user", "--case", "invalid"]).is_err());
+        assert!(Cli::try_parse_from(["kuhkey", "gen-user", "-n", "-f", "--num-len", "2"]).is_ok());
     }
 }
