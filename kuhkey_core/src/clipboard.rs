@@ -4,7 +4,7 @@ use std::time::Duration;
 
 use std::process::{Command, Stdio};
 
-pub const CLIPBOARD_CLEAR_ARG: &str = "--internal-clear-clipboard";
+pub const CLIPBOARD_CLEAR_ARG: &str = "--cli-clear-clipboard";
 
 #[derive(PartialEq)]
 pub enum UserAgent {
@@ -108,7 +108,7 @@ impl KuhKeyClipboard {
             };
 
             let Ok(mut child) = Command::new(exe)
-                .args(["--clear-cli-clipboard"])
+                .args([CLIPBOARD_CLEAR_ARG])
                 .stdin(Stdio::piped())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
