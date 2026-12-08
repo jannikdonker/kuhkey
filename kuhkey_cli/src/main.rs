@@ -90,37 +90,6 @@ struct CopyArg {
     copy: bool,
 }
 
-#[derive(Debug, Args)]
-#[group(required = true, multiple = false)]
-struct VaultSelector {
-    /// Id of the vault
-    #[arg(long)]
-    id: Option<String>,
-
-    /// Name of the vault
-    #[arg(long)]
-    name: Option<String>,
-}
-
-impl VaultSelector {
-    /// Finds and removes the matching vault from `vaults`.
-    fn select(self, vaults: &mut Vec<VaultLocked>) -> Result<VaultLocked> {
-        let index = match (self.id, self.name) {
-            (Some(id), _) => vaults
-                .iter()
-                .position(|v| v.get_id().to_string() == id)
-                .with_context(|| format!("No vault with id {id} found"))?,
-            (_, Some(name)) => vaults
-                .iter()
-                .position(|v| v.get_name() == name)
-                .with_context(|| format!("No vault with name {name} found"))?,
-            (None, None) => bail!("No vault selected. Select one by --name or --id."),
-        };
-
-        Ok(vaults.swap_remove(index))
-    }
-}
-
 // =============================================================================
 // Vault & Session Commands
 // =============================================================================
@@ -181,20 +150,38 @@ impl ListArgs {
 }
 
 #[derive(Debug, Args)]
+#[group(required = true, multiple = false)]
 struct UnlockArgs {
-    #[command(flatten)]
-    vault: VaultSelector,
+    /// Id of the vault
+    #[arg(long)]
+    id: Option<String>,
+
+    /// Name of the vault
+    #[arg(long)]
+    name: Option<String>,
 }
 
 impl UnlockArgs {
     /// Unlock the vault, create a split session, and print the `export` command for the shell.
     fn run(self) -> Result<()> {
-        let mut vaults = load_vaults()?;
+        let vaults = load_vaults()?;
         if vaults.is_empty() {
             bail!("No vaults found. Create one with `create` first.");
         }
 
-        let vault = self.vault.select(&mut vaults)?;
+        let vault = if let Some(id) = self.id {
+            vaults
+                .into_iter()
+                .find(|v| v.get_id().to_string() == id)
+                .with_context(|| format!("No vault with id {id} found"))?
+        } else if let Some(name) = self.name {
+            vaults
+                .into_iter()
+                .find(|v| v.get_name() == name)
+                .with_context(|| format!("No vault with name {name} found"))?
+        } else {
+            unreachable!("clap enforces --id or --name")
+        };
 
         eprintln!("Master password for {}:", vault.get_name());
         let password = Zeroizing::new(rpassword::read_password()?);
