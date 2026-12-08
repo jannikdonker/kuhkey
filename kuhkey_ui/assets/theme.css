@@ -9,6 +9,7 @@
   --color-neutral-500: #737373;
   --color-neutral-600: #525252;
   --color-error: #FB2C36;
+  --color-success: #1F7A4D;
 
   /* light mode, dark mode values are set below */
   --color-page: #FFF; /* bg-page: app background */
@@ -51,4 +52,12 @@ input[type="search"]::-webkit-search-cancel-button {
 
 input[type="search"]::-webkit-search-cancel-button:hover {
   background-color: var(--color-brand-udder-pink-hover);
+}
+
+
+
+/* without this windows slop addes a goofy eye */
+input[type="password"]::-ms-reveal,
+input[type="password"]::-ms-clear {
+  display: none;
 }
