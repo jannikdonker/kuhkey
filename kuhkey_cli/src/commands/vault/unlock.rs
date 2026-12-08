@@ -4,7 +4,7 @@ use colored::Colorize;
 use kuhkey_core::session::{DEFAULT_SESSION_TTL, SESSION_ENV_VAR, Session};
 use zeroize::Zeroizing;
 
-use crate::vault::load_vaults;
+use super::load_vaults;
 
 #[derive(Debug, Args)]
 #[group(required = true, multiple = false)]

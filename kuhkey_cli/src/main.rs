@@ -1,6 +1,5 @@
 mod clipboard;
 mod commands;
-mod vault;
 
 use std::process::ExitCode;
 

@@ -1,7 +1,7 @@
 use anyhow::Result;
 use clap::Args;
 
-use crate::vault::load_vaults;
+use super::load_vaults;
 
 #[derive(Debug, Args)]
 pub struct ListArgs;
