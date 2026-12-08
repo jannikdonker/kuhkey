@@ -1,12 +1,13 @@
-use std::{fs, io::stdin};
+use std::{env, fs, io::stdin};
 
 use anyhow::{Context, bail};
 use clap::{Parser, Subcommand, ValueEnum};
 use cli_clipboard::ClipboardProvider;
 use colored::Colorize;
 use kuhkey_core::{
-    APP_ID, Entry, VaultLocked, VaultUnlocked,
+    APP_ID, KEY_LEN, VaultLocked, VaultUnlocked,
     generator::{PasswordOptions, UsernameOptions, WordCase, generate_password, generate_username},
+    session::{DEFAULT_SESSION_TTL, SESSION_ENV_VAR, Session},
 };
 use zeroize::Zeroizing;
 
@@ -54,6 +55,17 @@ enum Commands {
         /// Name of the vault to unlock
         #[arg(long = "name")]
         name: Option<String>,
+    },
+
+    /// Lock your vault and destroy the active session
+    Lock,
+
+    /// Add a password:
+    Add {
+        identifier: String,
+
+        #[arg(long = "generate", short = 'g')]
+        generate: bool,
     },
 
     /// Generate a new password
@@ -130,6 +142,11 @@ fn main() -> anyhow::Result<()> {
         Commands::Create => cli_create_vault()?,
         Commands::List => cli_list_vaults()?,
         Commands::Unlock { id, name } => cli_unlock(id.as_deref(), name.as_deref())?,
+        Commands::Lock => cli_lock()?,
+        Commands::Add {
+            identifier,
+            generate,
+        } => cli_add_entry(identifier, *generate)?,
         Commands::Gen {
             copy,
             length,
@@ -175,7 +192,10 @@ fn main() -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Unlock the kuh key vault and ask the user for further operations
+/// Unlock the vault, create a split session, and print the `export` command for the shell.
+///
+/// Prompts and status messages are written to `stderr` while only the `export` command is written
+/// to `stdout`, so the output can either be copy-pasted or evaluated directly.
 fn cli_unlock(id: Option<&str>, name: Option<&str>) -> anyhow::Result<()> {
     let mut vaults = load_vaults()?;
     if vaults.is_empty() {
@@ -195,142 +215,65 @@ fn cli_unlock(id: Option<&str>, name: Option<&str>) -> anyhow::Result<()> {
     };
     let vault = vaults.swap_remove(index);
 
-    println!("Master password for {}:", vault.get_name());
+    eprintln!("Master password for {}:", vault.get_name());
     let password = Zeroizing::new(rpassword::read_password()?);
-    let mut vault = vault
-        .unlock(&password)
+    let vault_key = vault.derive_key(&password)?;
+    vault
+        .unlock_with_key(&vault_key)
         .context("Failed to unlock vault, wrong password?")?;
 
-    println!("{}", format!("Vault {} unlocked", vault.get_name()).green());
+    let session_key = Session::create(&vault_key, DEFAULT_SESSION_TTL)?;
 
-    loop {
-        println!("What do you want to do?");
-        println!("  1) Search entries");
-        println!("  2) Add entry");
-        println!("  q) Quit");
+    eprintln!(
+        "{}",
+        format!("Vault {} unlocked, welcome back :)", vault.get_name()).green()
+    );
+    eprintln!("To use this session in your shell, run:");
+    println!("export {SESSION_ENV_VAR}=\"{}\"", session_key.as_str());
 
-        let mut input = String::new();
-        stdin().read_line(&mut input)?;
-
-        match input.trim() {
-            "1" => {
-                if cli_search(&vault)? {
-                    return Ok(());
-                }
-            }
-            "2" => cli_add_entry(&mut vault, &password)?,
-            "q" | "" => return Ok(()),
-            _ => println!("Invalid option"),
-        }
-    }
-}
-
-/// Asks the user for the entry fields, adds the entry and saves the vault to disk
-fn cli_add_entry(vault: &mut VaultUnlocked, master_password: &str) -> anyhow::Result<()> {
-    let name = prompt("Name:")?;
-    let username = prompt("Username:")?;
-    println!("Password:");
-    let password = Zeroizing::new(rpassword::read_password()?);
-    let url = prompt("URL:")?;
-    let notes = prompt("Notes:")?;
-
-    vault.add_entry(Entry::new(&name, &password, &username, &url, &notes));
-    // need to write here to make sure nothing gets lost on potential cli crash/cancel
-    vault.lock(master_password)?.write_to_disk(None)?;
-
-    println!("{}", format!("Entry {} added", name.as_str()).green());
     Ok(())
 }
 
-/// Searches entry names and urls, lets the user pick one and copy its fields.
-/// Returns true if the user chose to quit
-fn cli_search(vault: &VaultUnlocked) -> anyhow::Result<bool> {
-    let query = prompt("Search:")?.to_lowercase();
-    let found: Vec<&Entry> = vault
-        .get_entries()
-        .iter()
-        .filter(|e| {
-            e.get_name().to_lowercase().contains(&query)
-                || e.get_url().to_lowercase().contains(&query)
-        })
-        .collect();
-
-    loop {
-        for (i, e) in found.iter().enumerate() {
-            println!("  {}) {} ({})", i + 1, e.get_name(), e.get_url());
+/// Lock the vault by destroying the active session
+fn cli_lock() -> anyhow::Result<()> {
+    match env::var(SESSION_ENV_VAR) {
+        Ok(env_key) => {
+            Session::destroy(&env_key)?;
+            eprintln!("{}", "Vault locked.".green());
+            println!("unset {SESSION_ENV_VAR}");
         }
-        println!("  b) Back\n  q) Quit");
-
-        let input = prompt("Select an entry:")?;
-        let entry = match input.as_str() {
-            "b" => return Ok(false),
-            "q" => return Ok(true),
-            n => match n
-                .parse::<usize>()
-                .ok()
-                .and_then(|n| found.get(n.checked_sub(1)?))
-            {
-                Some(e) => e,
-                None => {
-                    println!("Invalid option");
-                    continue;
-                }
-            },
-        };
-
-        let fields = [
-            ("Name", entry.get_name()),
-            ("Username", entry.get_username()),
-            ("Password", entry.get_password()),
-            ("URL", entry.get_url()),
-            ("Notes", entry.get_notes()),
-        ];
-
-        loop {
-            for (i, (label, value)) in fields.iter().enumerate() {
-                let value = if *label == "Password" { "******" } else { value };
-                println!("  {}) {label}: {value}", i + 1);
-            }
-            println!("  b) Back\n  q) Quit");
-
-            let input = prompt("Copy which field?")?;
-            let (label, value) = match input.as_str() {
-                "b" => break,
-                "q" => return Ok(true),
-                n => match n
-                    .parse::<usize>()
-                    .ok()
-                    .and_then(|n| fields.get(n.checked_sub(1)?))
-                {
-                    Some(f) => f,
-                    None => {
-                        println!("Invalid option");
-                        continue;
-                    }
-                },
-            };
-
-            match copy_to_clipboard(value) {
-                Ok(_) => println!("{}", format!("{label} copied").green()),
-                Err(e) => println!("{}", format!("Failed to copy: {e}").red()),
-            }
+        Err(_) => {
+            eprintln!("No active session found.");
         }
     }
+    Ok(())
 }
 
-/// Prints `label` and returns the trimmed line the user entered, zeroized on drop
-fn prompt(label: &str) -> anyhow::Result<Zeroizing<String>> {
-    println!("{label}");
-    let mut input = Zeroizing::new(String::new());
-    stdin().read_line(&mut input)?;
-    Ok(Zeroizing::new(input.trim().to_string()))
+/// Loads the vault key from the active CLI session
+fn check_unlocked() -> anyhow::Result<Zeroizing<[u8; KEY_LEN]>> {
+    let env_key = env::var(SESSION_ENV_VAR).map_err(|_| {
+        anyhow::anyhow!(
+            "{}",
+            "KuhKey Vault not unlocked! Run `kuhkey_cli unlock` first!".red()
+        )
+    })?;
+    Session::load(&env_key)
+        .context("Failed to load session. Run `kuhkey_cli unlock` to unlock again.")
+}
+
+fn cli_add_entry(_identifier: &str, _generate_password: bool) -> anyhow::Result<()> {
+    let _key = check_unlocked()?;
+
+    println!("TODO: Implement add entry");
+
+    Ok(())
 }
 
 /// Lists the vaults and lets the user pick one, returns the index into `vaults`
 fn select_vault(vaults: &[VaultLocked]) -> anyhow::Result<usize> {
-    println!("Which vault do you want to unlock?");
+    eprintln!("Which vault do you want to unlock?");
     for (i, vault) in vaults.iter().enumerate() {
-        println!("  {}) {} ({})", i + 1, vault.get_name(), vault.get_id());
+        eprintln!("  {}) {} ({})", i + 1, vault.get_name(), vault.get_id());
     }
 
     loop {
@@ -339,7 +282,7 @@ fn select_vault(vaults: &[VaultLocked]) -> anyhow::Result<usize> {
 
         match input.trim().parse::<usize>() {
             Ok(n) if (1..=vaults.len()).contains(&n) => return Ok(n - 1),
-            _ => println!("Please enter a number between 1 and {}", vaults.len()),
+            _ => eprintln!("Please enter a number between 1 and {}", vaults.len()),
         }
     }
 }
@@ -527,13 +470,6 @@ fn cli_gen_username(
 
     println!("Your username: \n{}", username);
     Ok(())
-}
-
-#[cfg(not(target_os = "linux"))]
-fn copy_to_clipboard(text: &str) -> anyhow::Result<()> {
-    cli_clipboard::ClipboardContext::new()
-        .and_then(|mut c| c.set_contents(text.to_owned()))
-        .map_err(|e| anyhow::anyhow!("{e}"))
 }
 
 #[cfg(target_os = "linux")]
