@@ -1,6 +1,6 @@
 mod commands;
 
-use std::{env, process::ExitCode, thread};
+use std::{env, process::ExitCode, thread, time::Duration};
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
@@ -11,7 +11,12 @@ use crate::commands::{CLIPBOARD_CLEAR_TIMEOUT, GenArgs, GenUserArgs, VaultArgs};
 
 fn main() -> ExitCode {
     if env::args().nth(1).as_deref() == Some(CLIPBOARD_CLEAR_ARG) {
-        thread::sleep(CLIPBOARD_CLEAR_TIMEOUT);
+        let delay = env::args()
+            .nth(2)
+            .and_then(|s| s.parse::<u64>().ok())
+            .map(Duration::from_millis)
+            .unwrap_or(CLIPBOARD_CLEAR_TIMEOUT);
+        thread::sleep(delay);
         if let Some(mut cb) = KuhKeyClipboard::new() {
             cb.clear_clipboard_instantly();
         }

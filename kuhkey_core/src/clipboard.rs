@@ -107,17 +107,15 @@ impl KuhKeyClipboard {
                 anyhow::bail!("Unable to acquire current executable");
             };
 
-            let Ok(mut child) = Command::new(exe)
-                .args([CLIPBOARD_CLEAR_ARG])
-                .stdin(Stdio::piped())
+            let Ok(_) = Command::new(exe)
+                .args([CLIPBOARD_CLEAR_ARG, &timer.as_millis().to_string()])
+                .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn()
             else {
                 anyhow::bail!("Unable to start CLI Process with clipboard clearing flag");
             };
-
-            child.wait()?;
         }
 
         Ok(())
