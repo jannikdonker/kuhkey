@@ -2,6 +2,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use std::process::{Command, Stdio};
+
 pub const CLIPBOARD_CLEAR_ARG: &str = "--internal-clear-clipboard";
 
 #[derive(PartialEq)]
@@ -51,6 +53,20 @@ impl KuhKeyClipboard {
         Some(())
     }
 
+    pub fn clear_clipboard_instantly(&mut self) -> Option<()> {
+        #[cfg(target_arch = "wasm32")]
+        self.wasm_write_clipboard("", Some(Duration::from_secs(0)))
+            .ok()?;
+
+        #[cfg(target_os = "linux")]
+        linux_clear_clipboard();
+
+        #[cfg(not(any(target_arch = "wasm32", target_os = "linux")))]
+        self.clipboard.clear().ok()?;
+
+        Some(())
+    }
+
     fn copy_item_os(&mut self, item: &str) -> anyhow::Result<()> {
         // Mac & Windows
         #[cfg(not(any(target_arch = "wasm32", target_os = "linux")))]
@@ -72,7 +88,6 @@ impl KuhKeyClipboard {
         #[cfg(target_arch = "wasm32")]
         return wasm_write_clipboard("", Some(timer))?;
 
-        // When on desktop, it is okay to spawn a seperate thread
         #[cfg(not(target_arch = "wasm32"))]
         if agent == UserAgent::Desktop {
             std::thread::spawn(move || {
@@ -88,8 +103,21 @@ impl KuhKeyClipboard {
                 }
             });
         } else if agent == UserAgent::Cli {
-            // Run the binary again with a hidden argument
-            todo!("not yet done...");
+            let Ok(exe) = std::env::current_exe() else {
+                anyhow::bail!("Unable to acquire current executable");
+            };
+
+            let Ok(mut child) = Command::new(exe)
+                .args(["--clear-cli-clipboard"])
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+            else {
+                anyhow::bail!("Unable to start CLI Process with clipboard clearing flag");
+            };
+
+            child.wait()?;
         }
 
         Ok(())
@@ -112,10 +140,9 @@ impl KuhKeyClipboard {
     }
 }
 
-#[cfg(all(not(target_arch = "wasm32"), target_os = "linux"))]
+#[cfg(target_os = "linux")]
 fn linux_copy_item(item: &str) -> anyhow::Result<()> {
     use std::io::Write;
-    use std::process::{Command, Stdio};
 
     // Try Wayland first, then X11 fallbacks
     let candidates: &[(&str, &[&str])] = &[
@@ -157,11 +184,8 @@ fn linux_copy_item(item: &str) -> anyhow::Result<()> {
     anyhow::bail!("No clipboard tool found, install `wl-clipboard`, `xclip` or `xsel`");
 }
 
-#[cfg(all(not(target_arch = "wasm32"), target_os = "linux"))]
-#[allow(dead_code)]
+#[cfg(target_os = "linux")]
 fn linux_clear_clipboard() {
-    use std::process::{Command, Stdio};
-
     let candidates: &[(&str, &[&str])] = &[
         ("wl-copy", &["--clear"]),
         ("xclip", &["-selection", "clipboard", "/dev/null"]),
