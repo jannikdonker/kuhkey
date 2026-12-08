@@ -54,6 +54,14 @@ pub struct UsernameOptions {
     pub numbers_len: usize,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PassphraseOptions {
+    pub word_count: usize,
+    pub case: WordCase,
+    pub number: bool,
+    pub seperator: Option<char>,
+}
+
 impl Default for PasswordOptions {
     fn default() -> Self {
         Self {
@@ -77,6 +85,17 @@ impl Default for UsernameOptions {
             numbers: true,
             numbers_front: false,
             numbers_len: 4,
+        }
+    }
+}
+
+impl Default for PassphraseOptions {
+    fn default() -> Self {
+        Self {
+            word_count: 3,
+            case: WordCase::Capitalized,
+            number: false,
+            seperator: Some('-'),
         }
     }
 }
@@ -272,6 +291,24 @@ fn pick_word(max_len: usize) -> &'static str {
 
         return word;
     }
+}
+
+pub const PASSPHRASE_MAX_WORD_LENGTH: usize = 12;
+
+pub fn generate_passphrase(opts: &PassphraseOptions) -> Result<String> {
+    if opts.word_count < 1 {
+        bail!("word_count must be higher or equal 1")
+    }
+    let mut words: Vec<String> = (0..opts.word_count)
+        .map(|_| apply_case(pick_word(PASSPHRASE_MAX_WORD_LENGTH), opts.case))
+        .collect();
+    if opts.number {
+        let mut rng = ChaCha20Rng::from_seed(generate_random_seed()?);
+        let index = rng.random_range(0..words.len());
+        words[index].push_str(&random_numbers(1)?);
+    }
+    let separator = opts.seperator.map(String::from).unwrap_or_default();
+    Ok(words.join(&separator))
 }
 
 #[cfg(test)]
