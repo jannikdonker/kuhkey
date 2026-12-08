@@ -1,15 +1,23 @@
-mod clipboard;
 mod commands;
 
-use std::process::ExitCode;
+use std::{env, process::ExitCode, thread};
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
 use colored::Colorize;
+use kuhkey_core::clipboard::{CLIPBOARD_CLEAR_ARG, KuhKeyClipboard};
 
-use crate::commands::{GenArgs, GenUserArgs, VaultArgs};
+use crate::commands::{CLIPBOARD_CLEAR_TIMEOUT, GenArgs, GenUserArgs, VaultArgs};
 
 fn main() -> ExitCode {
+    if env::args().nth(1).as_deref() == Some(CLIPBOARD_CLEAR_ARG) {
+        thread::sleep(CLIPBOARD_CLEAR_TIMEOUT);
+        if let Some(mut cb) = KuhKeyClipboard::new() {
+            cb.clear_clipboard_instantly();
+        }
+        return ExitCode::SUCCESS;
+    }
+
     if let Err(err) = Cli::parse().command.run() {
         eprintln!("{} {err:#}", "Error:".red().bold());
         return ExitCode::FAILURE;

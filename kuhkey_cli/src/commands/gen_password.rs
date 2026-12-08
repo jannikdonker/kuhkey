@@ -2,7 +2,7 @@ use anyhow::{Context, Result};
 use clap::Args;
 use kuhkey_core::generator::{MAXIMUM_PASSWORD_LENGTH, PasswordOptions, generate_password};
 
-use crate::clipboard::{CopyArg, output_generated};
+use super::{CopyArg, output_generated};
 
 pub const DEFAULT_PASSWORD_LENGTH: usize = 16;
 

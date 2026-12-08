@@ -5,7 +5,7 @@ use clap::{
 };
 use kuhkey_core::generator::{UsernameOptions, WordCase, generate_username};
 
-use crate::clipboard::{CopyArg, output_generated};
+use super::{CopyArg, output_generated};
 
 #[derive(Debug, Args)]
 pub struct GenUserArgs {
