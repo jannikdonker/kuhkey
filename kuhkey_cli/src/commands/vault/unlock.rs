@@ -47,7 +47,7 @@ impl UnlockArgs {
             .unlock_with_key(&vault_key)
             .context("Failed to unlock vault, wrong password?")?;
 
-        let session_key = Session::create(&vault_key, DEFAULT_SESSION_TTL)?;
+        let session_key = Session::create(vault.get_id(), &vault_key, DEFAULT_SESSION_TTL)?;
 
         eprintln!(
             "{}",
