@@ -1,11 +1,11 @@
-pub mod list;
 pub mod add;
+pub mod list;
 
 use anyhow::Result;
 use clap::{Args, Subcommand};
 
-use self::list::ListArgs;
 use self::add::AddArgs;
+use self::list::ListArgs;
 
 #[derive(Debug, Args)]
 pub struct EntryArgs {

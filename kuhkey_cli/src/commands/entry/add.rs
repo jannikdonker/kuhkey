@@ -31,7 +31,10 @@ pub struct AddArgs {
     #[arg(long)]
     pub gen_password: bool,
 
-    #[command(flatten, next_help_heading = "Password Generation (requires --gen-password)")]
+    #[command(
+        flatten,
+        next_help_heading = "Password Generation (requires --gen-password)"
+    )]
     pub password: PasswordGenArgs,
 }
 
