@@ -305,7 +305,8 @@ async fn db_get_all_vaults_from_user(
             continue;
         }
 
-        let header = kuhkey_core::VaultHeader::async_read_from_disk(&entry_path).await
+        let header = kuhkey_core::VaultHeader::async_read_from_disk(&entry_path)
+            .await
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
         user_vaults.push(VaultNameIdPair {
@@ -388,7 +389,8 @@ async fn db_is_sync_needed(
         return Ok(Json(true));
     }
 
-    let header = kuhkey_core::VaultHeader::async_read_from_disk(&vault_path).await
+    let header = kuhkey_core::VaultHeader::async_read_from_disk(&vault_path)
+        .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
     let db_vault_modified = header.get_modified();
