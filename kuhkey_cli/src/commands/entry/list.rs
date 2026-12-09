@@ -17,7 +17,7 @@ impl ListArgs {
 fn format_entry(entry: &Entry) -> String {
     let url = entry.get_url();
     if url.is_empty() {
-        entry.get_name().to_owned()
+        format!("{} - {}", entry.get_name(), entry.get_id())
     } else {
         format!("{} ({url}) - {}", entry.get_name(), entry.get_id())
     }
