@@ -8,10 +8,9 @@ use std::{env, fs};
 use anyhow::{Context, Result};
 use clap::{Args, Subcommand};
 use kuhkey_core::{
-    APP_ID, KEY_LEN, VaultLocked,
-    session::{SESSION_ENV_VAR, Session},
+    APP_ID, VaultLocked, VaultUnlocked,
+    session::{SESSION_ENV_VAR, Session, SessionData},
 };
-use zeroize::Zeroizing;
 
 use self::{create::CreateArgs, list::ListArgs, lock::LockArgs, unlock::UnlockArgs};
 
@@ -67,10 +66,25 @@ pub fn load_vaults() -> Result<Vec<VaultLocked>> {
     Ok(vaults)
 }
 
-/// Loads the vault key from the active CLI session.
-#[allow(dead_code)] // Used by upcoming vault entry commands
-pub fn check_unlocked() -> Result<Zeroizing<[u8; KEY_LEN]>> {
+/// Loads the active CLI session (vault ID and derived key).
+pub fn check_unlocked() -> Result<SessionData> {
     let env_key = env::var(SESSION_ENV_VAR)
         .context("KuhKey Vault not unlocked! Run `vault unlock` first.")?;
     Session::load(&env_key).context("Failed to load session. Run `vault unlock` to unlock again.")
+}
+
+/// Loads and unlocks the vault associated with the active CLI session.
+pub fn get_unlocked_vault() -> Result<VaultUnlocked> {
+    let session = check_unlocked()
+        .context("No active session. Run `vault unlock` to unlock a vault.")?;
+    let id = session.get_vault_id();
+
+    let data_dir = dirs::data_dir().context("Could not find data directory")?;
+    let direct_path = data_dir.join(APP_ID).join(format!("{id}.barn"));
+    let locked = VaultLocked::read_from_disk(&direct_path)
+        .with_context(|| format!("Unlocked vault ({id}) could not be found on disk"))?;
+
+    locked
+        .unlock_with_key(session.get_vault_key())
+        .context("Failed to unlock vault with active session. Run `vault unlock` to unlock again.")
 }

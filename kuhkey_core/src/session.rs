@@ -7,8 +7,9 @@ use chacha20poly1305::{
     aead::{Aead, Payload, common::getrandom},
 };
 use sha2::{Digest, Sha256};
+use uuid::Uuid;
 use web_time::Duration;
-use zeroize::Zeroizing;
+use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 use crate::{APP_ID, KEY_LEN, current_timestamp_secs};
 
@@ -19,16 +20,43 @@ pub const SESSION_ENV_VAR: &str = "KUHKEY_CLI_KEY";
 pub const DEFAULT_SESSION_TTL: Duration = Duration::from_secs(30 * 60);
 
 const NONCE_LEN: usize = 24;
+const UUID_LEN: usize = 16;
+
+/// Decrypted session contents identifying the unlocked vault and its key, zeroized on drop.
+#[derive(Zeroize, ZeroizeOnDrop)]
+pub struct SessionData {
+    #[zeroize(skip)]
+    vault_id: Uuid,
+    vault_key: [u8; KEY_LEN],
+}
+
+impl SessionData {
+    /// Returns the unlocked vault's unique identifier.
+    pub fn get_vault_id(&self) -> &Uuid {
+        &self.vault_id
+    }
+
+    /// Returns the 32-byte derived vault encryption key.
+    pub fn get_vault_key(&self) -> &[u8; KEY_LEN] {
+        &self.vault_key
+    }
+}
 
 /// Manages split CLI sessions (env key + encrypted on-disk session file).
 pub struct Session;
 
 impl Session {
-    /// Encrypts `vault_key` to disk and returns the key to store in [`SESSION_ENV_VAR`].
-    pub fn create(vault_key: &[u8; KEY_LEN], ttl: Duration) -> Result<Zeroizing<String>> {
+    /// Encrypts `vault_id` and `vault_key` to disk and returns the key to store in [`SESSION_ENV_VAR`].
+    pub fn create(
+        vault_id: &Uuid,
+        vault_key: &[u8; KEY_LEN],
+        ttl: Duration,
+    ) -> Result<Zeroizing<String>> {
         if ttl.as_secs() == 0 {
             bail!("session ttl must be at least 1 second");
         }
+
+        // clean up old expired sessions
         let _ = Self::cleanup();
 
         let expires_at = current_timestamp_secs()
@@ -41,11 +69,15 @@ impl Session {
         getrandom::fill(&mut *env_key)?;
         getrandom::fill(&mut nonce)?;
 
+        let mut payload = Zeroizing::new([0u8; UUID_LEN + KEY_LEN]);
+        payload[..UUID_LEN].copy_from_slice(vault_id.as_bytes());
+        payload[UUID_LEN..].copy_from_slice(vault_key);
+
         let cipher = XChaCha20Poly1305::new_from_slice(&env_key[..])?;
         let ciphertext = cipher.encrypt(
             &XNonce::from(nonce),
             Payload {
-                msg: vault_key.as_slice(),
+                msg: payload.as_slice(),
                 aad: &exp_bytes,
             },
         )?;
@@ -65,10 +97,10 @@ impl Session {
         Ok(Zeroizing::new(URL_SAFE_NO_PAD.encode(env_key.as_slice())))
     }
 
-    /// Combines `env_key` with its on-disk file and returns the 32-byte vault key.
+    /// Combines `env_key` with its on-disk file and returns the unlocked vault ID and 32-byte key.
     ///
     /// Expired session files are automatically removed.
-    pub fn load(env_key: &str) -> Result<Zeroizing<[u8; KEY_LEN]>> {
+    pub fn load(env_key: &str) -> Result<SessionData> {
         let key = Zeroizing::new(
             URL_SAFE_NO_PAD
                 .decode(env_key.trim())
@@ -98,15 +130,22 @@ impl Session {
                 .context("invalid or corrupted session")?,
         );
 
-        let Ok(vault_key_bytes): Result<[u8; KEY_LEN], _> = plaintext.as_slice().try_into() else {
+        if plaintext.len() != UUID_LEN + KEY_LEN {
             bail!("corrupted session payload");
-        };
+        }
         if current_timestamp_secs() >= u64::from_le_bytes(*exp_bytes) {
             let _ = std::fs::remove_file(&path);
             bail!("session expired");
         }
 
-        Ok(Zeroizing::new(vault_key_bytes))
+        let (id_bytes, key_bytes) = plaintext.split_first_chunk::<UUID_LEN>().unwrap();
+        let mut data = SessionData {
+            vault_id: Uuid::from_bytes(*id_bytes),
+            vault_key: [0u8; KEY_LEN],
+        };
+        data.vault_key.copy_from_slice(key_bytes);
+
+        Ok(data)
     }
 
     /// Deletes the on-disk session file for `env_key`
@@ -173,23 +212,32 @@ mod tests {
 
     #[test]
     fn create_and_load_roundtrip() {
+        let vault_id = Uuid::new_v4();
         let vault_key = [0xAB; KEY_LEN];
 
-        let env_key = Session::create(&vault_key, DEFAULT_SESSION_TTL).unwrap();
-        assert_eq!(*Session::load(&env_key).unwrap(), vault_key);
+        let env_key = Session::create(&vault_id, &vault_key, DEFAULT_SESSION_TTL).unwrap();
+        let loaded = Session::load(&env_key).unwrap();
+        assert_eq!(loaded.get_vault_id(), &vault_id);
+        assert_eq!(loaded.get_vault_key(), &vault_key);
         Session::destroy(&env_key).unwrap();
     }
 
     #[test]
     fn neither_half_contains_raw_vault_key() {
+        let vault_id = Uuid::new_v4();
         let vault_key = [0xCD; KEY_LEN];
 
-        let env_key = Session::create(&vault_key, DEFAULT_SESSION_TTL).unwrap();
+        let env_key = Session::create(&vault_id, &vault_key, DEFAULT_SESSION_TTL).unwrap();
         let key = URL_SAFE_NO_PAD.decode(env_key.as_str()).unwrap();
         assert_ne!(key.as_slice(), vault_key);
 
         let file_bytes = std::fs::read(Session::session_path(&key).unwrap()).unwrap();
         assert!(!file_bytes.windows(KEY_LEN).any(|w| w == vault_key));
+        assert!(
+            !file_bytes
+                .windows(UUID_LEN)
+                .any(|w| w == vault_id.as_bytes())
+        );
         Session::destroy(&env_key).unwrap();
     }
 
@@ -201,20 +249,21 @@ mod tests {
 
         // Derive once (Argon2) and store the derived key in the split session
         let vault_key = locked.derive_key("master-password").unwrap();
-        let env_key = Session::create(&vault_key, DEFAULT_SESSION_TTL).unwrap();
+        let env_key = Session::create(locked.get_id(), &vault_key, DEFAULT_SESSION_TTL).unwrap();
 
         // Subsequent unlocks and saves skip Argon2 completely
-        let loaded_key = Session::load(&env_key).unwrap();
-        let mut unlocked = locked.unlock_with_key(&loaded_key).unwrap();
+        let session = Session::load(&env_key).unwrap();
+        assert_eq!(session.get_vault_id(), locked.get_id());
+        let mut unlocked = locked.unlock_with_key(session.get_vault_key()).unwrap();
         assert_eq!(unlocked.get_entries()[0].get_password(), "gh-pw");
 
         unlocked.add_entry(Entry::new("GitLab", "gl-pw", "tanuki", "gitlab.com", ""));
-        let relocked = unlocked.lock_with_key(&loaded_key).unwrap();
+        let relocked = unlocked.lock_with_key(session.get_vault_key()).unwrap();
 
         // Still unlockable both with the session key AND with the original master password
         assert_eq!(
             relocked
-                .unlock_with_key(&loaded_key)
+                .unlock_with_key(session.get_vault_key())
                 .unwrap()
                 .get_entries()
                 .len(),
@@ -233,7 +282,8 @@ mod tests {
 
     #[test]
     fn wrong_or_invalid_env_key_fails() {
-        let env_key = Session::create(&[1u8; KEY_LEN], DEFAULT_SESSION_TTL).unwrap();
+        let vault_id = Uuid::new_v4();
+        let env_key = Session::create(&vault_id, &[1u8; KEY_LEN], DEFAULT_SESSION_TTL).unwrap();
 
         assert!(Session::load(&URL_SAFE_NO_PAD.encode([42u8; KEY_LEN])).is_err());
         assert!(Session::load("not valid base64!!!").is_err());
@@ -243,7 +293,8 @@ mod tests {
 
     #[test]
     fn tampered_or_truncated_file_fails() {
-        let env_key = Session::create(&[7u8; KEY_LEN], DEFAULT_SESSION_TTL).unwrap();
+        let vault_id = Uuid::new_v4();
+        let env_key = Session::create(&vault_id, &[7u8; KEY_LEN], DEFAULT_SESSION_TTL).unwrap();
         let path =
             Session::session_path(&URL_SAFE_NO_PAD.decode(env_key.as_str()).unwrap()).unwrap();
         let orig = std::fs::read(&path).unwrap();
@@ -265,27 +316,32 @@ mod tests {
 
     #[test]
     fn expired_session_fails_and_is_deleted() {
-        let env_key = Session::create(&[9u8; KEY_LEN], Duration::from_secs(1)).unwrap();
+        let vault_id = Uuid::new_v4();
+        let env_key = Session::create(&vault_id, &[9u8; KEY_LEN], Duration::from_secs(1)).unwrap();
         let path =
             Session::session_path(&URL_SAFE_NO_PAD.decode(env_key.as_str()).unwrap()).unwrap();
         assert!(path.exists());
 
         std::thread::sleep(std::time::Duration::from_millis(1100));
 
-        let err = Session::load(&env_key).unwrap_err();
+        let Err(err) = Session::load(&env_key) else {
+            panic!("expected expired session error");
+        };
         assert!(err.to_string().contains("expired"));
         assert!(!path.exists());
     }
 
     #[test]
     fn create_rejects_zero_ttl() {
-        assert!(Session::create(&[1u8; KEY_LEN], Duration::ZERO).is_err());
-        assert!(Session::create(&[1u8; KEY_LEN], Duration::from_millis(500)).is_err());
+        let vault_id = Uuid::new_v4();
+        assert!(Session::create(&vault_id, &[1u8; KEY_LEN], Duration::ZERO).is_err());
+        assert!(Session::create(&vault_id, &[1u8; KEY_LEN], Duration::from_millis(500)).is_err());
     }
 
     #[test]
     fn destroy_removes_session_and_is_idempotent() {
-        let env_key = Session::create(&[1u8; KEY_LEN], DEFAULT_SESSION_TTL).unwrap();
+        let vault_id = Uuid::new_v4();
+        let env_key = Session::create(&vault_id, &[1u8; KEY_LEN], DEFAULT_SESSION_TTL).unwrap();
         Session::destroy(&env_key).unwrap();
         assert!(Session::load(&env_key).is_err());
 
@@ -294,18 +350,23 @@ mod tests {
 
     #[test]
     fn multiple_sessions_do_not_clobber_each_other() {
-        let key_a = Session::create(&[0xAA; KEY_LEN], DEFAULT_SESSION_TTL).unwrap();
-        let key_b = Session::create(&[0xBB; KEY_LEN], DEFAULT_SESSION_TTL).unwrap();
+        let id_a = Uuid::new_v4();
+        let id_b = Uuid::new_v4();
+        let key_a = Session::create(&id_a, &[0xAA; KEY_LEN], DEFAULT_SESSION_TTL).unwrap();
+        let key_b = Session::create(&id_b, &[0xBB; KEY_LEN], DEFAULT_SESSION_TTL).unwrap();
 
         Session::destroy(&key_a).unwrap();
         assert!(Session::load(&key_a).is_err());
-        assert_eq!(*Session::load(&key_b).unwrap(), [0xBB; KEY_LEN]);
+        let loaded_b = Session::load(&key_b).unwrap();
+        assert_eq!(loaded_b.get_vault_id(), &id_b);
+        assert_eq!(loaded_b.get_vault_key(), &[0xBB; KEY_LEN]);
         Session::destroy(&key_b).unwrap();
     }
 
     #[test]
     fn cleanup_removes_expired_and_keeps_active_sessions() {
-        let active = Session::create(&[0xCC; KEY_LEN], DEFAULT_SESSION_TTL).unwrap();
+        let vault_id = Uuid::new_v4();
+        let active = Session::create(&vault_id, &[0xCC; KEY_LEN], DEFAULT_SESSION_TTL).unwrap();
         let expired_path = Session::sessions_dir()
             .unwrap()
             .join("expired_test.session");
@@ -314,7 +375,9 @@ mod tests {
         Session::cleanup().unwrap();
 
         assert!(!expired_path.exists());
-        assert_eq!(*Session::load(&active).unwrap(), [0xCC; KEY_LEN]);
+        let loaded = Session::load(&active).unwrap();
+        assert_eq!(loaded.get_vault_id(), &vault_id);
+        assert_eq!(loaded.get_vault_key(), &[0xCC; KEY_LEN]);
         Session::destroy(&active).unwrap();
     }
 }

@@ -7,7 +7,7 @@ use clap::{Parser, Subcommand};
 use colored::Colorize;
 use kuhkey_core::clipboard::{CLIPBOARD_CLEAR_ARG, KuhKeyClipboard};
 
-use crate::commands::{CLIPBOARD_CLEAR_TIMEOUT, GenArgs, GenUserArgs, VaultArgs};
+use crate::commands::{CLIPBOARD_CLEAR_TIMEOUT, EntryArgs, GenArgs, GenUserArgs, VaultArgs};
 
 fn main() -> ExitCode {
     if env::args().nth(1).as_deref() == Some(CLIPBOARD_CLEAR_ARG) {
@@ -42,6 +42,9 @@ enum Commands {
     /// Manage KuhKey vaults
     Vault(VaultArgs),
 
+    /// Manage entries in the unlocked vault
+    Entry(EntryArgs),
+
     /// Generate a new password
     Gen(GenArgs),
 
@@ -53,6 +56,7 @@ impl Commands {
     fn run(self) -> Result<()> {
         match self {
             Commands::Vault(args) => args.run(),
+            Commands::Entry(args) => args.run(),
             Commands::Gen(args) => args.run(),
             Commands::GenUser(args) => args.run(),
         }
@@ -62,7 +66,9 @@ impl Commands {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::commands::{gen_password::DEFAULT_PASSWORD_LENGTH, vault::VaultCommands};
+    use crate::commands::{
+        entry::EntryCommands, gen_password::DEFAULT_PASSWORD_LENGTH, vault::VaultCommands,
+    };
     use clap::CommandFactory;
     use kuhkey_core::generator::{UsernameOptions, WordCase};
 
@@ -103,6 +109,19 @@ mod tests {
         );
         assert!(Cli::try_parse_from(["kuhkey", "vault", "unlock", "--id", "123"]).is_ok());
         assert!(Cli::try_parse_from(["kuhkey", "vault", "unlock", "--name", "personal"]).is_ok());
+    }
+
+    #[test]
+    fn cli_entry_list_parses() {
+        assert!(Cli::try_parse_from(["kuhkey", "entry"]).is_err());
+
+        let cli = Cli::try_parse_from(["kuhkey", "entry", "list"]).unwrap();
+        assert!(matches!(
+            cli.command,
+            Commands::Entry(EntryArgs {
+                command: EntryCommands::List(_)
+            })
+        ));
     }
 
     #[test]
