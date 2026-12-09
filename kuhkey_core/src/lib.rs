@@ -491,6 +491,22 @@ impl VaultHeader {
         let (header, _) = Self::from_bytes(&bytes)?;
         Ok(header)
     }
+
+    /// Async version of `VaultHeader::read_from_disk`
+    #[cfg(not(target_arch = "wasm32"))]
+    pub async fn async_read_from_disk(path: &Path) -> Result<Self> {
+        use tokio::io::AsyncReadExt;
+
+        let file = tokio::fs::File::open(path).await?;
+        let mut bytes = Vec::new();
+        file.take(HEADER_MAX_LEN as u64)
+            .read_to_end(&mut bytes)
+            .await?;
+
+        let (header, _) = Self::from_bytes(&bytes)?;
+
+        Ok(header)
+    }
 }
 
 /// An encrypted vault containing a plaintext header and an authenticated ciphertext payload.
@@ -550,6 +566,8 @@ impl VaultLocked {
             std::fs::create_dir_all(parent)?;
         }
 
+        // Write to a temporary file first and on success atomically switch the temp file with the real one
+        // We do this so in case of a writing failure, we only lose the temporary file and not the actual vault
         let tmp_path = path.with_added_extension("tmp");
 
         std::fs::write(&tmp_path, self.to_bytes())?;
@@ -557,9 +575,38 @@ impl VaultLocked {
         Ok(path)
     }
 
+    /// Async version of `VaultLocked::write_to_disk`
+    #[cfg(not(target_arch = "wasm32"))]
+    pub async fn async_write_to_disk(&self, path: Option<&Path>) -> Result<PathBuf> {
+        let path = match path {
+            Some(p) => p.to_path_buf(),
+            None => data_dir()
+                .context("could not find data directory")?
+                .join(APP_ID)
+                .join(format!("{}.barn", self.header.id)),
+        };
+
+        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            tokio::fs::create_dir_all(parent).await?;
+        }
+
+        let tmp_path = path.with_added_extension("tmp");
+
+        tokio::fs::write(&tmp_path, self.to_bytes()).await?;
+        tokio::fs::rename(&tmp_path, &path).await?;
+        Ok(path)
+    }
+
     /// Reads a locked vault from `path`.
     pub fn read_from_disk(path: &Path) -> Result<Self> {
         let bytes = std::fs::read(path)?;
+        Self::from_bytes(&bytes)
+    }
+
+    /// Async version of `VaultLocked::read_from_disk`
+    #[cfg(not(target_arch = "wasm32"))]
+    pub async fn async_read_from_disk(path: &Path) -> Result<Self> {
+        let bytes = tokio::fs::read(path).await?;
         Self::from_bytes(&bytes)
     }
 
@@ -1546,5 +1593,129 @@ mod tests {
     fn unlock_with_key_rejects_wrong_key() {
         let locked = locked_vault();
         assert!(locked.unlock_with_key(&[0u8; KEY_LEN]).is_err());
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    mod async_tests {
+        use super::*;
+
+        #[tokio::test]
+        async fn async_write_read_disk_roundtrip() {
+            let dir = TempDir::new();
+            let path = dir.0.join("vault.barn");
+            let locked = locked_vault();
+
+            let written = locked.async_write_to_disk(Some(&path)).await.unwrap();
+            assert_eq!(written, path);
+            assert_eq!(tokio::fs::read(&path).await.unwrap(), locked.to_bytes());
+
+            let read = VaultLocked::async_read_from_disk(&path).await.unwrap();
+            assert_eq!(read.get_id(), locked.get_id());
+            assert_eq!(read.get_name(), "Personal");
+            assert_eq!(read.to_bytes(), locked.to_bytes());
+        }
+
+        #[tokio::test]
+        async fn async_write_to_disk_creates_missing_parent_dirs() {
+            let dir = TempDir::new();
+            let path = dir.0.join("nested").join("dirs").join("vault.barn");
+            let locked = locked_vault();
+
+            locked.async_write_to_disk(Some(&path)).await.unwrap();
+            assert_eq!(
+                VaultLocked::async_read_from_disk(&path)
+                    .await
+                    .unwrap()
+                    .to_bytes(),
+                locked.to_bytes()
+            );
+        }
+
+        #[tokio::test]
+        async fn async_write_to_disk_overwrites_existing_file_without_tmp_leftover() {
+            let dir = TempDir::new();
+            let path = dir.0.join("vault.barn");
+            tokio::fs::write(&path, [0xAB; 4096]).await.unwrap();
+            let locked = locked_vault();
+
+            locked.async_write_to_disk(Some(&path)).await.unwrap();
+            assert_eq!(tokio::fs::read(&path).await.unwrap(), locked.to_bytes());
+
+            let files: Vec<_> = std::fs::read_dir(&dir.0)
+                .unwrap()
+                .map(|e| e.unwrap().file_name())
+                .collect();
+            assert_eq!(files, ["vault.barn"]);
+        }
+
+        #[tokio::test]
+        async fn async_write_to_disk_defaults_to_data_dir() {
+            let locked = locked_vault();
+            let expected = data_dir()
+                .unwrap()
+                .join(APP_ID)
+                .join(format!("{}.barn", locked.get_id()));
+
+            let path = locked.async_write_to_disk(None).await.unwrap();
+            let read = VaultLocked::async_read_from_disk(&path).await;
+            let _ = tokio::fs::remove_file(&path).await;
+
+            assert_eq!(path, expected);
+            assert_eq!(read.unwrap().to_bytes(), locked.to_bytes());
+        }
+
+        #[tokio::test]
+        async fn async_read_from_disk_rejects_missing_and_invalid_files() {
+            let dir = TempDir::new();
+            assert!(
+                VaultLocked::async_read_from_disk(&dir.0.join("missing.barn"))
+                    .await
+                    .is_err()
+            );
+
+            let bad_path = dir.0.join("bad.barn");
+            tokio::fs::write(&bad_path, b"not a vault").await.unwrap();
+            assert!(VaultLocked::async_read_from_disk(&bad_path).await.is_err());
+        }
+
+        #[tokio::test]
+        async fn async_header_read_from_disk_matches_full_read() {
+            let dir = TempDir::new();
+            let path = locked_vault()
+                .async_write_to_disk(Some(&dir.0.join("vault.barn")))
+                .await
+                .unwrap();
+
+            let h = VaultHeader::async_read_from_disk(&path).await.unwrap();
+            let full = VaultLocked::async_read_from_disk(&path).await.unwrap();
+            assert_eq!(h.to_bytes(), full.get_header().to_bytes());
+        }
+
+        #[tokio::test]
+        async fn async_header_read_from_disk_handles_empty_and_max_len_names() {
+            let dir = TempDir::new();
+
+            // Smaller than HEADER_MAX_LEN (empty name)
+            let short_path = dir.0.join("short.barn");
+            let mut h_short = header();
+            h_short.name.clear();
+            tokio::fs::write(&short_path, h_short.to_bytes())
+                .await
+                .unwrap();
+            let r_short = VaultHeader::async_read_from_disk(&short_path)
+                .await
+                .unwrap();
+            assert_eq!(r_short.get_name(), "");
+
+            // Exact HEADER_MAX_LEN + trailing payload
+            let max_path = dir.0.join("max.barn");
+            let mut h_max = header();
+            h_max.name = "a".repeat(MAX_VAULT_NAME_LEN);
+            let mut bytes = h_max.to_bytes();
+            bytes.extend_from_slice(&[0xAB; 64]);
+            tokio::fs::write(&max_path, bytes).await.unwrap();
+            let r_max = VaultHeader::async_read_from_disk(&max_path).await.unwrap();
+            assert_eq!(r_max.get_name(), h_max.get_name());
+        }
     }
 }
