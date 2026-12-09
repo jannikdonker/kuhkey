@@ -130,7 +130,8 @@ mod tests {
         let Commands::Gen(args) = cli.command else {
             panic!("expected gen subcommand");
         };
-        assert_eq!(args.length, DEFAULT_PASSWORD_LENGTH);
+        assert_eq!(args.password.length, None);
+        assert_eq!(args.password.to_options().length, DEFAULT_PASSWORD_LENGTH);
         assert!(!args.clipboard.copy);
 
         assert!(Cli::try_parse_from(["kuhkey", "gen", "--len", "0"]).is_err());
