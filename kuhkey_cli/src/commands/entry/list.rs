@@ -62,7 +62,13 @@ mod tests {
         let with_url = Entry::new("GitHub", "pw", "octocat", "github.com", "");
         let without_url = Entry::new("SSH Key", "pw2", "root", "", "server key");
 
-        assert_eq!(format_entry(&with_url), format!("GitHub (github.com) - {}", with_url.get_id()));
-        assert_eq!(format_entry(&without_url), format!("SSH Key - {}", without_url.get_id()));
+        assert_eq!(
+            format_entry(&with_url),
+            format!("GitHub (github.com) - {}", with_url.get_id())
+        );
+        assert_eq!(
+            format_entry(&without_url),
+            format!("SSH Key - {}", without_url.get_id())
+        );
     }
 }

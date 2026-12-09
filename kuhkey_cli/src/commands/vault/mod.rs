@@ -75,8 +75,8 @@ pub fn check_unlocked() -> Result<SessionData> {
 
 /// Loads and unlocks the vault associated with the active CLI session.
 pub fn get_unlocked_vault() -> Result<VaultUnlocked> {
-    let session = check_unlocked()
-        .context("No active session. Run `vault unlock` to unlock a vault.")?;
+    let session =
+        check_unlocked().context("No active session. Run `vault unlock` to unlock a vault.")?;
     let id = session.get_vault_id();
 
     let data_dir = dirs::data_dir().context("Could not find data directory")?;
