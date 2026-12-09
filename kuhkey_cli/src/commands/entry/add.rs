@@ -47,7 +47,7 @@ impl AddArgs {
         let password = Zeroizing::new(if self.gen_password {
             generate_password(&self.password.to_options())?
         } else {
-            rpassword::read_password()?
+            rpassword::prompt_password("Password (leave empty for no password): ")?
         });
 
         vault.add_entry(Entry::new(
