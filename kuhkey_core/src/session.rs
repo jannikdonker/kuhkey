@@ -138,6 +138,7 @@ impl Session {
             bail!("session expired");
         }
 
+        // safe because we check the plaintext length above
         let (id_bytes, key_bytes) = plaintext.split_first_chunk::<UUID_LEN>().unwrap();
         let mut data = SessionData {
             vault_id: Uuid::from_bytes(*id_bytes),
