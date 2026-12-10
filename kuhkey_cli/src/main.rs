@@ -112,6 +112,67 @@ mod tests {
     }
 
     #[test]
+    fn cli_vault_unlock_ttl_default_and_value() {
+        // no --ttl, run() uses the 30 min default
+        let cli = Cli::try_parse_from(["kuhkey", "vault", "unlock", "--name", "personal"]).unwrap();
+        let Commands::Vault(VaultArgs {
+            command: VaultCommands::Unlock(args),
+        }) = cli.command
+        else {
+            panic!("expected vault unlock subcommand");
+        };
+        assert_eq!(args.ttl, None);
+
+        // --ttl together with --name
+        let cli = Cli::try_parse_from([
+            "kuhkey", "vault", "unlock", "--name", "personal", "--ttl", "120",
+        ])
+        .unwrap();
+        let Commands::Vault(VaultArgs {
+            command: VaultCommands::Unlock(args),
+        }) = cli.command
+        else {
+            panic!("expected vault unlock subcommand");
+        };
+        assert_eq!(args.ttl, Some(120));
+        assert_eq!(args.vault.name, Some(String::from("personal")));
+    }
+
+    // true if "vault unlock --name personal --ttl <ttl>" parses
+    fn unlock_ttl_parses(ttl: &str) -> bool {
+        let result = Cli::try_parse_from([
+            "kuhkey", "vault", "unlock", "--name", "personal", "--ttl", ttl,
+        ]);
+        result.is_ok()
+    }
+
+    #[test]
+    fn cli_vault_unlock_ttl_range() {
+        // only 1 to 1440 min
+        assert!(unlock_ttl_parses("1"));
+        assert!(unlock_ttl_parses("1440"));
+        assert!(!unlock_ttl_parses("0"));
+        assert!(!unlock_ttl_parses("1441"));
+
+        // only plain numbers
+        assert!(!unlock_ttl_parses("2h"));
+        assert!(!unlock_ttl_parses("-5"));
+        assert!(!unlock_ttl_parses(""));
+    }
+
+    #[test]
+    fn cli_vault_unlock_ttl_needs_id_or_name() {
+        // --ttl works with --id too
+        assert!(
+            Cli::try_parse_from(["kuhkey", "vault", "unlock", "--id", "123", "--ttl", "90"])
+                .is_ok()
+        );
+
+        // --ttl alone is not enough
+        assert!(Cli::try_parse_from(["kuhkey", "vault", "unlock", "--ttl", "120"]).is_err());
+    }
+
+    #[test]
     fn cli_entry_list_parses() {
         assert!(Cli::try_parse_from(["kuhkey", "entry"]).is_err());
 
