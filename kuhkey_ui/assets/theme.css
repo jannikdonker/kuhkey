@@ -6,6 +6,7 @@
   --color-brand-ink: #161616;
   --color-brand-dark: #242424;
   --color-neutral-100: #f4f4f4;
+  --color-neutral-300: #d4d4d4;
   --color-neutral-500: #737373;
   --color-neutral-600: #525252;
   --color-error: #fb2c36;
@@ -29,6 +30,13 @@
       --color-line: #fff;
     }
   }
+}
+
+/* for screens that figma only has in light mode, keeps the light colors inside even in dark mode */
+@utility light-only {
+  --color-page: #fff;
+  --color-fg: #000;
+  --color-line: #000;
 }
 
 /* cow spots background */
