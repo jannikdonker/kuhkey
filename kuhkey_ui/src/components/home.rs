@@ -1,8 +1,8 @@
 use super::edit_add::EditAdd;
+use super::entry_logo::EntryLogo;
 use crate::shared::{Button, Input};
 use dioxus::prelude::*;
 use kuhkey_core::Entry;
-use super::entry_logo::EntryLogo;
 
 // TODO: replace with entries from kuhkey_core::open_vault
 fn mock_entries() -> Vec<Entry> {

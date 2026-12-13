@@ -27,7 +27,6 @@ fn base_domain(url: &str) -> String {
     }
 }
 
-
 #[component]
 pub fn EntryLogo(url: String) -> Element {
     // domain whose icon didnt load
@@ -75,7 +74,10 @@ mod tests {
 
     #[test]
     fn https_and_path_get_cut() {
-        assert_eq!(base_domain("https://app.youtube.com/watch?v=abc"), "youtube.com");
+        assert_eq!(
+            base_domain("https://app.youtube.com/watch?v=abc"),
+            "youtube.com"
+        );
         assert_eq!(base_domain("http://github.com/"), "github.com");
     }
 
