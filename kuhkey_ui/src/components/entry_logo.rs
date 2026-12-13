@@ -14,6 +14,13 @@ fn base_domain(url: &str) -> String {
     if let Some(pos) = host.find('/') {
         host = &host[..pos];
     }
+    // cut query and #anchor
+    if let Some(pos) = host.find('?') {
+        host = &host[..pos];
+    }
+    if let Some(pos) = host.find('#') {
+        host = &host[..pos];
+    }
     if let Some(pos) = host.find(':') {
         host = &host[..pos];
     }
