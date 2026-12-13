@@ -57,3 +57,52 @@ pub fn EntryLogo(url: String) -> Element {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::base_domain;
+
+    #[test]
+    fn plain_domain_stays_same() {
+        assert_eq!(base_domain("github.com"), "github.com");
+    }
+
+    #[test]
+    fn subdomain_gets_cut() {
+        assert_eq!(base_domain("app.youtube.com"), "youtube.com");
+        assert_eq!(base_domain("a.b.c.youtube.com"), "youtube.com");
+    }
+
+    #[test]
+    fn https_and_path_get_cut() {
+        assert_eq!(base_domain("https://app.youtube.com/watch?v=abc"), "youtube.com");
+        assert_eq!(base_domain("http://github.com/"), "github.com");
+    }
+
+    #[test]
+    fn port_gets_cut() {
+        assert_eq!(base_domain("kuhkey.de:8080/login"), "kuhkey.de");
+    }
+
+    #[test]
+    fn query_without_path_gets_cut() {
+        assert_eq!(base_domain("youtube.com?v=abc"), "youtube.com");
+    }
+
+    #[test]
+    fn uppercase_and_spaces_get_cleaned() {
+        assert_eq!(base_domain("  HTTPS://GitHub.COM  "), "github.com");
+    }
+
+    // naive "last two parts" would give co.uk here
+    #[test]
+    fn two_part_suffix_works() {
+        assert_eq!(base_domain("www.bbc.co.uk"), "bbc.co.uk");
+    }
+
+    #[test]
+    fn empty_url_gives_empty_string() {
+        assert_eq!(base_domain(""), "");
+        assert_eq!(base_domain("   "), "");
+    }
+}
