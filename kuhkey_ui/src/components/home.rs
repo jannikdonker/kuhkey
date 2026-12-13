@@ -2,6 +2,7 @@ use super::edit_add::EditAdd;
 use crate::shared::{Button, Input};
 use dioxus::prelude::*;
 use kuhkey_core::Entry;
+use super::entry_logo::EntryLogo;
 
 // TODO: replace with entries from kuhkey_core::open_vault
 fn mock_entries() -> Vec<Entry> {
@@ -213,10 +214,7 @@ pub fn Home(on_logout: EventHandler<()>) -> Element {
                 if let Some(entry) = current {
                     //header: logo & name & website
                     div { class: "flex items-center gap-5",
-                        //TODO: logo
-                        div { class: "w-20 h-20 border-2 border-line rounded-xl flex items-center justify-center",
-                            "logo"
-                        }
+                        EntryLogo { url: entry.get_url().to_string() }
                         div {
                             h1 { class: "text-2xl font-bold", "{entry.get_name()}" }
                             h2 { class: "text-xl font-semibold", "{entry.get_url()}" }
