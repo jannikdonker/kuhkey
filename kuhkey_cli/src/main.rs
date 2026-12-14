@@ -94,7 +94,24 @@ mod tests {
 
     #[test]
     fn cli_vault_list_and_lock_parse() {
-        assert!(Cli::try_parse_from(["kuhkey", "vault", "list"]).is_ok());
+        let cli = Cli::try_parse_from(["kuhkey", "vault", "list"]).unwrap();
+        let Commands::Vault(VaultArgs {
+            command: VaultCommands::List(args),
+        }) = cli.command
+        else {
+            panic!("expected vault list subcommand");
+        };
+        assert!(!args.id && !args.entries && !args.all);
+
+        let cli = Cli::try_parse_from(["kuhkey", "vault", "list", "-i", "-e", "-a"]).unwrap();
+        let Commands::Vault(VaultArgs {
+            command: VaultCommands::List(args),
+        }) = cli.command
+        else {
+            panic!("expected vault list subcommand");
+        };
+        assert!(args.id && args.entries && args.all);
+
         assert!(Cli::try_parse_from(["kuhkey", "vault", "lock"]).is_ok());
     }
 
@@ -116,12 +133,22 @@ mod tests {
         assert!(Cli::try_parse_from(["kuhkey", "entry"]).is_err());
 
         let cli = Cli::try_parse_from(["kuhkey", "entry", "list"]).unwrap();
-        assert!(matches!(
-            cli.command,
-            Commands::Entry(EntryArgs {
-                command: EntryCommands::List(_)
-            })
-        ));
+        let Commands::Entry(EntryArgs {
+            command: EntryCommands::List(args),
+        }) = cli.command
+        else {
+            panic!("expected entry list subcommand");
+        };
+        assert!(!args.id && !args.username && !args.url && !args.all);
+
+        let cli = Cli::try_parse_from(["kuhkey", "entry", "list", "-i", "-u", "-U", "-a"]).unwrap();
+        let Commands::Entry(EntryArgs {
+            command: EntryCommands::List(args),
+        }) = cli.command
+        else {
+            panic!("expected entry list subcommand");
+        };
+        assert!(args.id && args.username && args.url && args.all);
     }
 
     #[test]
@@ -130,7 +157,8 @@ mod tests {
         let Commands::Gen(args) = cli.command else {
             panic!("expected gen subcommand");
         };
-        assert_eq!(args.length, DEFAULT_PASSWORD_LENGTH);
+        assert_eq!(args.password.length, None);
+        assert_eq!(args.password.to_options().length, DEFAULT_PASSWORD_LENGTH);
         assert!(!args.clipboard.copy);
 
         assert!(Cli::try_parse_from(["kuhkey", "gen", "--len", "0"]).is_err());
