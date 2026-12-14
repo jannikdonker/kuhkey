@@ -47,11 +47,12 @@ impl AddArgs {
         let session = check_unlocked()?;
         let mut vault = get_unlocked_vault()?;
 
-        let password = Zeroizing::new(if self.gen_password {
-            generate_password(&self.password.to_options())?
+        let password;
+        if self.gen_password {
+            password = Zeroizing::new(generate_password(&self.password.to_options())?);
         } else {
-            rpassword::prompt_password("Password (leave empty for no password): ")?
-        });
+            password = Zeroizing::new(rpassword::prompt_password("Password (leave empty for no password): ")?);
+        }
 
         vault.add_entry(Entry::new(
             &self.name,
