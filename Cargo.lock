@@ -3256,6 +3256,7 @@ dependencies = [
  "dirs 7.0.0",
  "kuhkey_core",
  "rpassword",
+ "uuid",
  "zeroize",
 ]
 

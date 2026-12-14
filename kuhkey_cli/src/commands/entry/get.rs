@@ -1,19 +1,14 @@
 use anyhow::{Context, Result};
-use clap::{ArgGroup, Args};
+use clap::Args;
 use kuhkey_core::Entry;
+use uuid::Uuid;
 
 use crate::commands::vault::get_unlocked_vault;
 
 #[derive(Debug, Default, Args)]
-#[command(group(ArgGroup::new("target").required(true).multiple(false).args(["id", "name"])))]
 pub struct GetArgs {
-    /// ID of the entry
-    #[arg(long)]
-    pub id: Option<String>,
-
-    /// Name of the entry
-    #[arg(long)]
-    pub name: Option<String>,
+    /// Name or ID of the entry
+    pub entry: String,
 
     /// Print only the raw value of a single field (for scripting/piping)
     #[arg(
@@ -44,11 +39,7 @@ pub struct GetArgs {
 impl GetArgs {
     pub fn run(self) -> Result<()> {
         let vault = get_unlocked_vault()?;
-        let entry = find_entry(
-            vault.get_entries(),
-            self.id.as_deref(),
-            self.name.as_deref(),
-        )?;
+        let entry = find_entry(vault.get_entries(), self.entry)?;
 
         if let Some(field) = self.field.as_deref() {
             match field {
@@ -79,22 +70,17 @@ impl GetArgs {
     }
 }
 
-fn find_entry(entries: &[Entry], id: Option<&str>, name: Option<&str>) -> Result<Entry> {
-    if let Some(id) = id {
-        entries
-            .iter()
-            .find(|e| e.get_id().to_string() == id)
-            .cloned()
-            .with_context(|| format!("No entry with id {id} found"))
-    } else if let Some(name) = name {
-        entries
-            .iter()
-            .find(|e| e.get_name() == name)
-            .cloned()
-            .with_context(|| format!("No entry with name {name} found"))
-    } else {
-        unreachable!("clap enforces --id or --name")
-    }
+/// Looks up an entry by name first and then UUID.
+fn find_entry(entries: &[Entry], query: String) -> Result<&Entry> {
+    entries
+        .iter()
+        .find(|e| e.get_name() == query)
+        .or_else(|| {
+            // Accepts any UUID format
+            let id = Uuid::parse_str(&query).ok()?;
+            entries.iter().find(|e| *e.get_id() == id)
+        })
+        .with_context(|| format!("No entry with name or id '{query}' found"))
 }
 
 fn print_field(label: &str, value: &str) {
@@ -129,42 +115,66 @@ mod tests {
         let entries = [a.clone(), b.clone()];
 
         assert_eq!(
-            find_entry(&entries, None, Some("GitHub")).unwrap().get_id(),
+            find_entry(&entries, "GitHub".into()).unwrap().get_id(),
             a.get_id()
         );
         assert_eq!(
-            find_entry(&entries, Some(&b.get_id().to_string()), None)
+            find_entry(&entries, b.get_id().to_string())
                 .unwrap()
                 .get_id(),
             b.get_id()
         );
-        assert!(find_entry(&entries, None, Some("Missing")).is_err());
-        assert!(find_entry(&entries, Some("missing-id"), None).is_err());
+        assert!(find_entry(&entries, "Missing".into()).is_err());
+        assert!(find_entry(&entries, "missing-id".into()).is_err());
     }
 
     #[test]
-    fn cli_requires_id_or_name_exclusively_and_enforces_field_conflicts() {
-        let parsed =
-            TestCli::try_parse_from(["get", "--name", "GitHub", "--show-id", "-p", "-n"]).unwrap();
-        assert_eq!(parsed.args.name.as_deref(), Some("GitHub"));
-        assert!(parsed.args.id.is_none());
+    fn find_entry_accepts_any_uuid_format() {
+        let a = Entry::new("GitHub", "pw1", "octocat", "github.com", "");
+        let id = *a.get_id();
+        let entries = [a];
+
+        for query in [
+            id.to_string().to_uppercase(),
+            id.simple().to_string(),
+            id.braced().to_string(),
+            id.urn().to_string(),
+        ] {
+            assert_eq!(
+                find_entry(&entries, query.clone()).unwrap().get_id(),
+                &id,
+                "{query}"
+            );
+        }
+        assert!(find_entry(&entries, Uuid::nil().to_string()).is_err());
+    }
+
+    #[test]
+    fn find_entry_prefers_name_over_id() {
+        let by_id = Entry::new("Target", "pw1", "", "", "");
+        let id = by_id.get_id().to_string();
+        let by_name = Entry::new(&id, "pw2", "", "", "");
+        let entries = [by_id.clone(), by_name.clone()];
+
+        assert_eq!(find_entry(&entries, id).unwrap().get_id(), by_name.get_id());
+    }
+
+    #[test]
+    fn cli_requires_single_entry_and_enforces_field_conflicts() {
+        let parsed = TestCli::try_parse_from(["get", "GitHub", "--show-id", "-p", "-n"]).unwrap();
+        assert_eq!(parsed.args.entry, "GitHub");
         assert!(
             parsed.args.show_id && parsed.args.password && parsed.args.notes && !parsed.args.all
         );
 
-        let parsed = TestCli::try_parse_from(["get", "--id", "123", "-f", "password"]).unwrap();
-        assert_eq!(parsed.args.id.as_deref(), Some("123"));
+        let parsed = TestCli::try_parse_from(["get", "123", "-f", "password"]).unwrap();
+        assert_eq!(parsed.args.entry, "123");
         assert_eq!(parsed.args.field.as_deref(), Some("password"));
 
         assert!(TestCli::try_parse_from(["get"]).is_err());
-        assert!(TestCli::try_parse_from(["get", "--id", "123", "--name", "GitHub"]).is_err());
-        assert!(TestCli::try_parse_from(["get", "--name", "GitHub", "-f", "invalid"]).is_err());
-        assert!(
-            TestCli::try_parse_from(["get", "--name", "GitHub", "-f", "password", "-a"]).is_err()
-        );
-        assert!(
-            TestCli::try_parse_from(["get", "--name", "GitHub", "-f", "password", "--show-id"])
-                .is_err()
-        );
+        assert!(TestCli::try_parse_from(["get", "GitHub", "GitLab"]).is_err());
+        assert!(TestCli::try_parse_from(["get", "GitHub", "-f", "invalid"]).is_err());
+        assert!(TestCli::try_parse_from(["get", "GitHub", "-f", "password", "-a"]).is_err());
+        assert!(TestCli::try_parse_from(["get", "GitHub", "-f", "password", "--show-id"]).is_err());
     }
 }
