@@ -7,18 +7,14 @@ use super::{CopyArg, output_generated};
 pub const DEFAULT_PASSWORD_LENGTH: usize = 16;
 
 #[derive(Debug, Args)]
-pub struct GenArgs {
-    #[command(flatten)]
-    pub clipboard: CopyArg,
-
-    /// The length of the password
+pub struct PasswordGenArgs {
+    /// The length of the password (default: 16)
     #[arg(
         long = "len",
-        default_value_t = DEFAULT_PASSWORD_LENGTH,
         value_parser = clap::builder::RangedU64ValueParser::<usize>::new()
             .range(1..=MAXIMUM_PASSWORD_LENGTH as u64),
     )]
-    pub length: usize,
+    pub length: Option<usize>,
 
     /// Include uppercase characters
     #[arg(short, long = "upper")]
@@ -41,12 +37,22 @@ pub struct GenArgs {
     pub exclude_lookalikes: bool,
 }
 
-impl GenArgs {
-    pub fn run(self) -> Result<()> {
+impl PasswordGenArgs {
+    pub fn any_set(&self) -> bool {
+        self.length.is_some()
+            || self.uppercase
+            || self.lowercase
+            || self.numbers
+            || self.symbols
+            || self.exclude_lookalikes
+    }
+
+    pub fn to_options(&self) -> PasswordOptions {
+        let length = self.length.unwrap_or(DEFAULT_PASSWORD_LENGTH);
         let any_class_selected = self.uppercase || self.lowercase || self.numbers || self.symbols;
-        let options = if any_class_selected {
+        if any_class_selected {
             PasswordOptions {
-                length: self.length,
+                length,
                 uppercase: self.uppercase,
                 lowercase: self.lowercase,
                 numbers: self.numbers,
@@ -55,12 +61,26 @@ impl GenArgs {
             }
         } else {
             PasswordOptions {
-                length: self.length,
+                length,
                 exclude_lookalikes: self.exclude_lookalikes,
                 ..Default::default()
             }
-        };
+        }
+    }
+}
 
+#[derive(Debug, Args)]
+pub struct GenArgs {
+    #[command(flatten)]
+    pub clipboard: CopyArg,
+
+    #[command(flatten)]
+    pub password: PasswordGenArgs,
+}
+
+impl GenArgs {
+    pub fn run(self) -> Result<()> {
+        let options = self.password.to_options();
         let password = generate_password(&options).context("Unable to generate password")?;
 
         output_generated("password", &password, self.clipboard.copy);
@@ -81,12 +101,14 @@ mod tests {
     ) -> GenArgs {
         GenArgs {
             clipboard: CopyArg { copy: false },
-            length,
-            uppercase,
-            lowercase,
-            numbers,
-            symbols,
-            exclude_lookalikes: false,
+            password: PasswordGenArgs {
+                length: Some(length),
+                uppercase,
+                lowercase,
+                numbers,
+                symbols,
+                exclude_lookalikes: false,
+            },
         }
     }
 
