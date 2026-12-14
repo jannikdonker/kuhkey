@@ -1,4 +1,4 @@
-use anyhow::{Context, Result};
+use anyhow::{Result, bail};
 use clap::Args;
 use kuhkey_core::Entry;
 use uuid::Uuid;
@@ -71,16 +71,35 @@ impl GetArgs {
 }
 
 /// Looks up an entry by name first and then UUID.
+/// Errors if more than one entry has the given name.
 fn find_entry(entries: &[Entry], query: String) -> Result<&Entry> {
-    entries
-        .iter()
-        .find(|e| e.get_name() == query)
-        .or_else(|| {
-            // Accepts any UUID format
-            let id = Uuid::parse_str(&query).ok()?;
-            entries.iter().find(|e| *e.get_id() == id)
-        })
-        .with_context(|| format!("No entry with name or id '{query}' found"))
+    let matches: Vec<&Entry> = entries.iter().filter(|e| e.get_name() == query).collect();
+
+    if matches.len() == 1 {
+        return Ok(matches[0]);
+    }
+
+    if matches.len() > 1 {
+        let mut message = format!(
+            "Found {} entries named '{query}'. Use the ID instead:",
+            matches.len()
+        );
+        for entry in matches {
+            message.push_str(&format!("\n  {}  {}", entry.get_id(), entry.get_username()));
+        }
+        bail!(message);
+    }
+
+    // No entry has that name, so try it as a UUID (any format works)
+    let id = match Uuid::parse_str(&query) {
+        Ok(id) => id,
+        Err(_) => bail!("No entry named '{query}' found"),
+    };
+
+    match entries.iter().find(|entry| entry.get_id() == &id) {
+        Some(entry) => Ok(entry),
+        None => bail!("No entry with id '{query}' found"),
+    }
 }
 
 fn print_field(label: &str, value: &str) {
@@ -126,6 +145,30 @@ mod tests {
         );
         assert!(find_entry(&entries, "Missing".into()).is_err());
         assert!(find_entry(&entries, "missing-id".into()).is_err());
+    }
+
+    #[test]
+    fn find_entry_errors_on_duplicate_names() {
+        let personal = Entry::new("GitHub", "pw1", "octocat", "github.com", "");
+        let work = Entry::new("GitHub", "pw2", "", "github.com", "");
+        let entries = [personal.clone(), work.clone()];
+
+        let err = find_entry(&entries, "GitHub".into())
+            .err()
+            .expect("duplicate names should error")
+            .to_string();
+        assert!(err.contains("Found 2 entries named 'GitHub'"), "{err}");
+        assert!(err.contains(&personal.get_id().to_string()), "{err}");
+        assert!(err.contains("octocat"), "{err}");
+        assert!(err.contains(&work.get_id().to_string()), "{err}");
+
+        // Duplicates can still be resolved by ID
+        assert_eq!(
+            find_entry(&entries, work.get_id().to_string())
+                .unwrap()
+                .get_id(),
+            work.get_id()
+        );
     }
 
     #[test]
