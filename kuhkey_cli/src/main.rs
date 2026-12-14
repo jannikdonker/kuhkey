@@ -7,7 +7,9 @@ use clap::{Parser, Subcommand};
 use colored::Colorize;
 use kuhkey_core::clipboard::{CLIPBOARD_CLEAR_ARG, KuhKeyClipboard};
 
-use crate::commands::{CLIPBOARD_CLEAR_TIMEOUT, EntryArgs, GenArgs, GenUserArgs, VaultArgs};
+use crate::commands::{
+    CLIPBOARD_CLEAR_TIMEOUT, EntryArgs, GenArgs, GenPhraseArgs, GenUserArgs, VaultArgs,
+};
 
 fn main() -> ExitCode {
     if env::args().nth(1).as_deref() == Some(CLIPBOARD_CLEAR_ARG) {
@@ -50,6 +52,9 @@ enum Commands {
 
     /// Generate a new username
     GenUser(GenUserArgs),
+
+    /// Generate a new passphrase
+    GenPhrase(GenPhraseArgs),
 }
 
 impl Commands {
@@ -59,6 +64,7 @@ impl Commands {
             Commands::Entry(args) => args.run(),
             Commands::Gen(args) => args.run(),
             Commands::GenUser(args) => args.run(),
+            Commands::GenPhrase(args) => args.run(),
         }
     }
 }
@@ -70,7 +76,7 @@ mod tests {
         entry::EntryCommands, gen_password::DEFAULT_PASSWORD_LENGTH, vault::VaultCommands,
     };
     use clap::CommandFactory;
-    use kuhkey_core::generator::{UsernameOptions, WordCase};
+    use kuhkey_core::generator::{PassphraseOptions, UsernameOptions, WordCase};
 
     #[test]
     fn cli_args_are_valid() {
@@ -180,5 +186,25 @@ mod tests {
         assert!(Cli::try_parse_from(["kuhkey", "gen-user", "--num-len", "2"]).is_err());
         assert!(Cli::try_parse_from(["kuhkey", "gen-user", "--case", "invalid"]).is_err());
         assert!(Cli::try_parse_from(["kuhkey", "gen-user", "-n", "-f", "--num-len", "2"]).is_ok());
+    }
+
+    #[test]
+    fn cli_gen_phrase_parses_defaults_and_separator_conflict() {
+        let cli = Cli::try_parse_from(["kuhkey", "gen-phrase"]).unwrap();
+        let Commands::GenPhrase(args) = cli.command else {
+            panic!("expected gen-phrase subcommand");
+        };
+        assert_eq!(args.word_count, PassphraseOptions::default().word_count);
+        assert_eq!(args.case, WordCase::Capitalized);
+        assert!(!args.number);
+        assert_eq!(args.separator, None);
+        assert!(!args.no_separator);
+
+        assert!(Cli::try_parse_from(["kuhkey", "gen-phrase", "-s", "_"]).is_ok());
+        assert!(Cli::try_parse_from(["kuhkey", "gen-phrase", "--no-separator"]).is_ok());
+        assert!(
+            Cli::try_parse_from(["kuhkey", "gen-phrase", "-s", "_", "--no-separator"]).is_err()
+        );
+        assert!(Cli::try_parse_from(["kuhkey", "gen-phrase", "--case", "invalid"]).is_err());
     }
 }
