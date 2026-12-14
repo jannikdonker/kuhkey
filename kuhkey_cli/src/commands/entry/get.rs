@@ -100,9 +100,16 @@ impl GetArgs {
 }
 
 /// Looks up an entry by name first and then UUID.
+/// Names are matched case-insensitively and ignore surrounding whitespace.
 /// Errors if more than one entry has the given name.
 fn find_entry(entries: &[Entry], query: String) -> Result<&Entry> {
-    let matches: Vec<&Entry> = entries.iter().filter(|e| e.get_name() == query).collect();
+    let query = query.trim();
+    let name = query.to_lowercase();
+
+    let matches: Vec<&Entry> = entries
+        .iter()
+        .filter(|e| e.get_name().trim().to_lowercase() == name)
+        .collect();
 
     if matches.len() == 1 {
         return Ok(matches[0]);
@@ -114,13 +121,18 @@ fn find_entry(entries: &[Entry], query: String) -> Result<&Entry> {
             matches.len()
         );
         for entry in matches {
-            message.push_str(&format!("\n  {}  {}", entry.get_id(), entry.get_username()));
+            message.push_str(&format!(
+                "\n  {}  {}  {}",
+                entry.get_id(),
+                entry.get_name(),
+                entry.get_username()
+            ));
         }
         bail!(message);
     }
 
     // No entry has that name, so try it as a UUID (any format works)
-    let id = match Uuid::parse_str(&query) {
+    let id = match Uuid::parse_str(query) {
         Ok(id) => id,
         Err(_) => bail!("No entry named '{query}' found"),
     };
@@ -198,6 +210,35 @@ mod tests {
                 .get_id(),
             work.get_id()
         );
+    }
+
+    #[test]
+    fn find_entry_ignores_case_and_whitespace() {
+        let github = Entry::new("GitHub", "pw1", "", "", "");
+        let doctor = Entry::new("Ärztekammer ", "pw2", "", "", "");
+        let entries = [github.clone(), doctor.clone()];
+
+        for query in ["github", "GITHUB", "  GitHub  "] {
+            assert_eq!(
+                find_entry(&entries, query.into()).unwrap().get_id(),
+                github.get_id(),
+                "{query}"
+            );
+        }
+        assert_eq!(
+            find_entry(&entries, "ärztekammer".into()).unwrap().get_id(),
+            doctor.get_id()
+        );
+    }
+
+    #[test]
+    fn find_entry_errors_on_names_differing_only_in_case() {
+        let entries = [
+            Entry::new("GitHub", "pw1", "", "", ""),
+            Entry::new("github", "pw2", "", "", ""),
+        ];
+
+        assert!(find_entry(&entries, "GitHub".into()).is_err());
     }
 
     #[test]
