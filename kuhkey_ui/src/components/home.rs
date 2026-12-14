@@ -1,5 +1,7 @@
 use super::edit_add::EditAdd;
-use crate::shared::{Button, Input};
+use super::header::Header;
+use crate::images::MARK;
+use crate::shared::{Button, GeneratorIcon, PlusIcon, SearchIcon};
 use dioxus::prelude::*;
 use kuhkey_core::Entry;
 
@@ -158,126 +160,178 @@ pub fn Home(on_logout: EventHandler<()>) -> Element {
         };
     }
 
+    // TODO: real vault name from kuhkey_core
+    let vault_name = "Personal".to_string();
+    let count = entries().len();
+    let is_empty = entries().is_empty();
+
     rsx! {
-        div { class: "h-screen bg-page text-fg flex gap-4 p-4",
-            //left: search & entry list
-            div { class: "w-64 shrink-0 flex flex-col gap-3",
-                aside { class: "flex-1 min-h-0 flex flex-col gap-3 border border-line rounded-xl p-3",
-                //search & add-button
-                    div { class: "flex items-stretch gap-3",
-                        div { class: "flex-1 min-w-0 flex flex-col",
-                            Input {
-                                input_type: "search",
-                                placeholder: "🔍︎ Search",
-                                value: "{search}",
-                                oninput: move |e: FormEvent| search.set(e.value()),
-                            }
+        div { class: "light-only h-screen flex flex-col bg-brand-white text-brand-ink",
+            Header {
+                vault: vault_name.clone(),
+                on_lock: move |_| on_logout.call(()),
+            }
+
+            //body: sidebar & detail view
+            div { class: "flex flex-1 min-h-0",
+                //left: search & entry list
+                aside { class: "w-[260px] shrink-0 flex flex-col gap-2.5 p-3 border-r border-neutral-300",
+                    //search
+                    div { class: "flex h-10 w-full shrink-0 items-center gap-2 border border-neutral-500 bg-neutral-100 px-3 rounded-xl focus-within:border-brand-udder-pink-hover",
+                        input {
+                            class: "flex-1 min-w-0 bg-transparent outline-none text-sm placeholder:text-neutral-600",
+                            r#type: "search",
+                            placeholder: "Search entries",
+                            value: "{search}",
+                            oninput: move |e| search.set(e.value()),
                         }
-                        button {
-                            class: "px-3 flex items-center justify-center bg-brand-udder-pink rounded-xl hover:bg-brand-udder-pink-hover text-brand-ink cursor-pointer",
-                            onclick: move |_| editing.set(Some(Entry::new("", "", "", "", ""))),
-                            "✚"
-                        }
+                        span { class: "text-neutral-600", SearchIcon {} }
+                    }
+
+                    //how many entries
+                    p { class: "text-[10px] font-semibold uppercase tracking-[0.06em] text-neutral-600",
+                        "All entries · {count}"
                     }
 
                     //entry list
-                    div { class: "min-h-0 flex flex-col gap-2 overflow-y-auto",
-                        for (idx, entry) in filtered {
-                            button {
-                                key: "{idx}",
-                                class: if idx == selected() {
-                                    "text-left px-3 py-2 border border-brand-udder-pink-hover rounded-lg cursor-pointer"
-                                } else {
-                                    "text-left px-3 py-2 border border-line rounded-lg hover:border-brand-udder-pink-hover cursor-pointer"
-                                },
-                                onclick: move |_| {
-                                    selected.set(idx);
-                                    show_password.set(false);
-                                },
-                                div { class: "font-semibold truncate", "{entry.get_name()}" }
-                                div { class: "text-sm opacity-70 truncate", "{entry.get_username()}" }
-                            }
+                    if is_empty {
+                        div { class: "flex flex-1 items-center justify-center text-xs text-neutral-600",
+                            "Nothing here yet"
                         }
-                    }
-                }
-                //Lock button
-                button {
-                    class: "w-full py-2 bg-brand-udder-pink hover:bg-brand-udder-pink-hover text-brand-ink rounded-xl cursor-pointer",
-                    onclick: move |_| on_logout.call(()),
-                    "Lock"
-                }
-            }
-
-            //right: detail view
-            main { class: "flex-1 flex flex-col gap-5",
-                if let Some(entry) = current {
-                    //header: logo & name & website
-                    div { class: "flex items-center gap-5",
-                        //TODO: logo
-                        div { class: "w-20 h-20 border-2 border-line rounded-xl flex items-center justify-center",
-                            "logo"
-                        }
-                        div {
-                            h1 { class: "text-2xl font-bold", "{entry.get_name()}" }
-                            h2 { class: "text-xl font-semibold", "{entry.get_url()}" }
-                        }
-
-                        //edit button
-                        Button {
-                            class: "ml-auto self-start",
-                            onclick: move |_| editing.set(entries().get(selected()).cloned()),
-                            "edit"
-                        }
-                    }
-
-                    //username
-                    div { class: "flex items-center gap-3",
-                        div { class: "flex-1 px-3 py-2 border-b border-line", "{entry.get_username()}" }
-                        {
-                            let username = entry.get_username().to_owned();
-                            rsx! {
-                                Button {
-                                    onclick: move |_| copy_to_clipboard(&username),
-                                    "⧉"
+                    } else {
+                        div { class: "flex-1 min-h-0 flex flex-col gap-2 overflow-y-auto",
+                            for (idx, entry) in filtered {
+                                button {
+                                    key: "{idx}",
+                                    class: if idx == selected() {
+                                        "text-left px-3 py-2 border border-brand-udder-pink-hover rounded-lg cursor-pointer"
+                                    } else {
+                                        "text-left px-3 py-2 border border-neutral-500 rounded-lg hover:border-brand-udder-pink-hover cursor-pointer"
+                                    },
+                                    onclick: move |_| {
+                                        selected.set(idx);
+                                        show_password.set(false);
+                                    },
+                                    div { class: "font-semibold truncate", "{entry.get_name()}" }
+                                    div { class: "text-sm opacity-70 truncate", "{entry.get_username()}" }
                                 }
                             }
                         }
                     }
 
-                    //password
-                    div { class: "flex items-center gap-3",
-                        div { class: "flex-1 px-3 py-2 border-b border-line",
-                            if show_password() {
-                                "{entry.get_password()}"
-                            } else {
-                                "••••••••••"
+                    //new entry button
+                    button {
+                        class: "flex h-[38px] w-full shrink-0 items-center justify-center gap-1.5 px-3.5 rounded-xl bg-brand-udder-pink hover:bg-brand-udder-pink-hover text-[13px] font-semibold cursor-pointer",
+                        onclick: move |_| editing.set(Some(Entry::new("", "", "", "", ""))),
+                        PlusIcon {}
+                        "New entry"
+                    }
+                }
+
+                //right: detail view
+                main { class: "flex-1 min-w-0 flex flex-col bg-neutral-100 p-5 overflow-y-auto",
+                    if is_empty {
+                        //empty vault
+                        div { class: "flex flex-1 flex-col items-center justify-center gap-2 text-center",
+                            img {
+                                src: MARK,
+                                class: "w-16 h-[72px] mb-3.5",
+                                alt: "",
                             }
-                        }
-                        Button {
-                            onclick: move |_| show_password.toggle(),
-                            //TODO: Icon for hide and show
-                            if show_password() { "hide" } else { "show" }
-                        }
-                        {
-                            let password = entry.get_password().to_owned();
-                            rsx! {
-                                Button {
-                                    onclick: move |_| copy_to_clipboard(&password),
-                                    "⧉"
+                            h2 { class: "text-base font-bold", "Your vault is empty" }
+                            p { class: "text-xs leading-[18px] text-neutral-600",
+                                "Moo! Add your first login and KuhKey"
+                                br {}
+                                "will keep it safe in the “{vault_name}” vault."
+                            }
+
+                            div { class: "flex gap-2 pt-2",
+                                button {
+                                    class: "flex h-[38px] items-center justify-center gap-1.5 px-3.5 rounded-xl bg-brand-udder-pink hover:bg-brand-udder-pink-hover text-[13px] font-semibold cursor-pointer",
+                                    onclick: move |_| editing.set(Some(Entry::new("", "", "", "", ""))),
+                                    PlusIcon {}
+                                    "Add first login"
+                                }
+                                //TODO: open the generator
+                                button { class: "flex h-[38px] items-center justify-center gap-1.5 px-3.5 rounded-xl border border-neutral-500 bg-brand-white hover:bg-neutral-100 text-[13px] font-semibold cursor-pointer",
+                                    GeneratorIcon {}
+                                    "Generate password"
                                 }
                             }
                         }
-                    }
+                    } else if let Some(entry) = current {
+                        div { class: "flex flex-col gap-5",
+                            //header: logo & name & website
+                            div { class: "flex items-center gap-5",
+                                //TODO: logo
+                                div { class: "w-20 h-20 border-2 border-neutral-500 rounded-xl flex items-center justify-center",
+                                    "logo"
+                                }
+                                div {
+                                    h1 { class: "text-2xl font-bold", "{entry.get_name()}" }
+                                    h2 { class: "text-xl font-semibold", "{entry.get_url()}" }
+                                }
 
-                    //notes
-                    div { class: "flex flex-col gap-1",
-                        label { class: "text-sm opacity-70", "Notes" }
-                        div { class: "min-h-24 px-3 py-2 border border-line rounded-xl whitespace-pre-wrap",
-                            "{entry.get_notes()}"
+                                //edit button
+                                Button {
+                                    class: "ml-auto self-start",
+                                    onclick: move |_| editing.set(entries().get(selected()).cloned()),
+                                    "edit"
+                                }
+                            }
+
+                            //username
+                            div { class: "flex items-center gap-3",
+                                div { class: "flex-1 px-3 py-2 border-b border-neutral-500",
+                                    "{entry.get_username()}"
+                                }
+                                {
+                                    let username = entry.get_username().to_owned();
+                                    rsx! {
+                                        Button {
+                                            onclick: move |_| copy_to_clipboard(&username),
+                                            "⧉"
+                                        }
+                                    }
+                                }
+                            }
+
+                            //password
+                            div { class: "flex items-center gap-3",
+                                div { class: "flex-1 px-3 py-2 border-b border-neutral-500",
+                                    if show_password() {
+                                        "{entry.get_password()}"
+                                    } else {
+                                        "••••••••••"
+                                    }
+                                }
+                                Button {
+                                    onclick: move |_| show_password.toggle(),
+                                    //TODO: Icon for hide and show
+                                    if show_password() { "hide" } else { "show" }
+                                }
+                                {
+                                    let password = entry.get_password().to_owned();
+                                    rsx! {
+                                        Button {
+                                            onclick: move |_| copy_to_clipboard(&password),
+                                            "⧉"
+                                        }
+                                    }
+                                }
+                            }
+
+                            //notes
+                            div { class: "flex flex-col gap-1",
+                                label { class: "text-sm opacity-70", "Notes" }
+                                div { class: "min-h-24 px-3 py-2 border border-neutral-500 rounded-xl whitespace-pre-wrap",
+                                    "{entry.get_notes()}"
+                                }
+                            }
                         }
+                    } else {
+                        div { class: "opacity-70", "No entry selected" }
                     }
-                } else {
-                    div { class: "opacity-70", "No entry selected" }
                 }
             }
         }
