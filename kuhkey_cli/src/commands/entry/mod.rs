@@ -1,6 +1,6 @@
 pub mod add;
-pub mod list;
 pub mod get;
+pub mod list;
 
 use anyhow::Result;
 use clap::{Args, Subcommand};
