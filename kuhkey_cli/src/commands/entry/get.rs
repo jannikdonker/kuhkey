@@ -8,7 +8,7 @@ use kuhkey_core::{
 use uuid::Uuid;
 use zeroize::Zeroizing;
 
-use crate::commands::{CLIPBOARD_CLEAR_TIMEOUT, vault::get_unlocked_vault};
+use crate::commands::{CLIPBOARD_CLEAR_TIMEOUT, CopyArg, vault::get_unlocked_vault};
 
 #[derive(Debug, Default, Args)]
 pub struct GetArgs {
@@ -20,13 +20,13 @@ pub struct GetArgs {
         short,
         long,
         value_parser = ["id", "name", "username", "password", "url", "notes"],
-        conflicts_with_all = ["id", "password", "notes", "all"]
+        conflicts_with_all = ["id", "password", "notes", "all"],
+        required_if_eq("copy", "true")
     )]
     pub field: Option<String>,
 
-    /// Copy the --field value to the clipboard instead of printing it
-    #[arg(short, long, requires = "field")]
-    pub copy: bool,
+    #[command(flatten)]
+    pub clipboard: CopyArg,
 
     /// Show entry UUID
     #[arg(long)]
@@ -62,7 +62,7 @@ impl GetArgs {
                 _ => unreachable!("clap validates --field"),
             });
 
-            if self.copy {
+            if self.clipboard.copy {
                 // Don't fall back to printing, the user asked for the value to stay off screen
                 let copied = KuhKeyClipboard::new().and_then(|mut clipboard| {
                     clipboard.copy_item(&value, CLIPBOARD_CLEAR_TIMEOUT, UserAgent::Cli)
@@ -233,18 +233,16 @@ mod tests {
 
     #[test]
     fn cli_requires_single_entry_and_enforces_field_conflicts() {
-        let parsed = TestCli::try_parse_from(["get", "GitHub", "--show-id", "-p", "-n"]).unwrap();
+        let parsed = TestCli::try_parse_from(["get", "GitHub", "--id", "-p", "-n"]).unwrap();
         assert_eq!(parsed.args.entry, "GitHub");
-        assert!(
-            parsed.args.id && parsed.args.password && parsed.args.notes && !parsed.args.all
-        );
+        assert!(parsed.args.id && parsed.args.password && parsed.args.notes && !parsed.args.all);
 
         let parsed = TestCli::try_parse_from(["get", "123", "-f", "password"]).unwrap();
         assert_eq!(parsed.args.entry, "123");
         assert_eq!(parsed.args.field.as_deref(), Some("password"));
 
         let parsed = TestCli::try_parse_from(["get", "GitHub", "-c", "-f", "username"]).unwrap();
-        assert!(parsed.args.copy);
+        assert!(parsed.args.clipboard.copy);
         assert_eq!(parsed.args.field.as_deref(), Some("username"));
 
         assert!(TestCli::try_parse_from(["get", "GitHub", "-c"]).is_err());
@@ -253,6 +251,6 @@ mod tests {
         assert!(TestCli::try_parse_from(["get", "GitHub", "GitLab"]).is_err());
         assert!(TestCli::try_parse_from(["get", "GitHub", "-f", "invalid"]).is_err());
         assert!(TestCli::try_parse_from(["get", "GitHub", "-f", "password", "-a"]).is_err());
-        assert!(TestCli::try_parse_from(["get", "GitHub", "-f", "password", "--show-id"]).is_err());
+        assert!(TestCli::try_parse_from(["get", "GitHub", "-f", "password", "--id"]).is_err());
     }
 }
