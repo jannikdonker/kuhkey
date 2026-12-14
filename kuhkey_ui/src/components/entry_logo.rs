@@ -1,0 +1,117 @@
+use crate::images::LOGO;
+use dioxus::prelude::*;
+
+// https://acp.kuhkey.de --> kuhkey.de
+
+fn base_domain(url: &str) -> String {
+    let mut host = url.trim();
+
+    // cut https://
+    if let Some(pos) = host.find("://") {
+        host = &host[pos + 3..];
+    }
+    // cut path and port
+    if let Some(pos) = host.find('/') {
+        host = &host[..pos];
+    }
+    // cut query and #anchor
+    if let Some(pos) = host.find('?') {
+        host = &host[..pos];
+    }
+    if let Some(pos) = host.find('#') {
+        host = &host[..pos];
+    }
+    if let Some(pos) = host.find(':') {
+        host = &host[..pos];
+    }
+
+    let host = host.to_lowercase();
+
+    // psl knows stuff like co.uk (public suffix list)
+    match psl::domain_str(&host) {
+        Some(domain) => domain.to_owned(),
+        None => String::new(),
+    }
+}
+
+#[component]
+pub fn EntryLogo(url: String) -> Element {
+    // domain whose icon didnt load
+    let mut failed = use_signal(|| String::new());
+
+    let domain = base_domain(&url);
+
+    // no domain or icon broke -> kuhkey logo
+    // TODO: show first letter of the entry name instead #182
+    if domain.is_empty() || failed() == domain {
+        return rsx! {
+            img { class: "w-20 h-20", src: LOGO, alt: "" }
+        };
+    }
+
+    let src = format!("https://www.google.com/s2/favicons?domain={domain}&sz=128");
+
+    rsx! {
+        // same size box, icon smaller inside so it doesnt get blurry
+        div { class: "w-20 h-20 border-2 border-neutral-500 rounded-xl flex items-center justify-center",
+            img {
+                class: "w-12 h-12",
+                src: "{src}",
+                alt: "",
+                onerror: move |_| failed.set(domain.clone()),
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::base_domain;
+
+    #[test]
+    fn plain_domain_stays_same() {
+        assert_eq!(base_domain("github.com"), "github.com");
+    }
+
+    #[test]
+    fn subdomain_gets_cut() {
+        assert_eq!(base_domain("app.youtube.com"), "youtube.com");
+        assert_eq!(base_domain("a.b.c.youtube.com"), "youtube.com");
+    }
+
+    #[test]
+    fn https_and_path_get_cut() {
+        assert_eq!(
+            base_domain("https://app.youtube.com/watch?v=abc"),
+            "youtube.com"
+        );
+        assert_eq!(base_domain("http://github.com/"), "github.com");
+    }
+
+    #[test]
+    fn port_gets_cut() {
+        assert_eq!(base_domain("kuhkey.de:8080/login"), "kuhkey.de");
+    }
+
+    #[test]
+    fn query_without_path_gets_cut() {
+        assert_eq!(base_domain("youtube.com?v=abc"), "youtube.com");
+    }
+
+    #[test]
+    fn uppercase_and_spaces_get_cleaned() {
+        assert_eq!(base_domain("  HTTPS://GitHub.COM  "), "github.com");
+    }
+
+    // naive "last two parts" would give co.uk here
+    #[test]
+    fn two_part_suffix_works() {
+        assert_eq!(base_domain("www.bbc.co.uk"), "bbc.co.uk");
+    }
+
+    #[test]
+    fn empty_url_gives_empty_string() {
+        assert_eq!(base_domain(""), "");
+        assert_eq!(base_domain("   "), "");
+    }
+}

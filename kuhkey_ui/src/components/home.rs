@@ -1,4 +1,5 @@
 use super::edit_add::EditAdd;
+use super::entry_logo::EntryLogo;
 use super::header::Header;
 use crate::images::MARK;
 use crate::shared::{Button, GeneratorIcon, PlusIcon, SearchIcon};
@@ -263,10 +264,7 @@ pub fn Home(on_logout: EventHandler<()>) -> Element {
                         div { class: "flex flex-col gap-5",
                             //header: logo & name & website
                             div { class: "flex items-center gap-5",
-                                //TODO: logo
-                                div { class: "w-20 h-20 border-2 border-neutral-500 rounded-xl flex items-center justify-center",
-                                    "logo"
-                                }
+                                EntryLogo { url: entry.get_url().to_string() }
                                 div {
                                     h1 { class: "text-2xl font-bold", "{entry.get_name()}" }
                                     h2 { class: "text-xl font-semibold", "{entry.get_url()}" }
