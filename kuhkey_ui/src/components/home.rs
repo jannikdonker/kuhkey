@@ -264,7 +264,10 @@ pub fn Home(on_logout: EventHandler<()>) -> Element {
                         div { class: "flex flex-col gap-5",
                             //header: logo & name & website
                             div { class: "flex items-center gap-5",
-                                EntryLogo { url: entry.get_url().to_string() }
+                                EntryLogo {
+                                    url: entry.get_url().to_string(),
+                                    name: entry.get_name().to_string(),
+                                }
                                 div {
                                     h1 { class: "text-2xl font-bold", "{entry.get_name()}" }
                                     h2 { class: "text-xl font-semibold", "{entry.get_url()}" }

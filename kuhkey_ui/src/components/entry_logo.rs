@@ -34,18 +34,37 @@ fn base_domain(url: &str) -> String {
     }
 }
 
+fn first_letter(name: &str) -> String {
+    let name = name.trim();
+
+    match name.chars().next() {
+        Some(c) => c.to_uppercase().to_string(),
+        None => String::new(),
+    }
+}
+
 #[component]
-pub fn EntryLogo(url: String) -> Element {
+pub fn EntryLogo(url: String, name: String) -> Element {
     // domain whose icon didnt load
     let mut failed = use_signal(|| String::new());
 
     let domain = base_domain(&url);
 
-    // no domain or icon broke -> kuhkey logo
-    // TODO: show first letter of the entry name instead #182
+    // no domain or icon broke -> first letter
+    // TODO: settings toggle between logo or first letter
     if domain.is_empty() || failed() == domain {
+        let letter = first_letter(&name);
+
+        // also no name we take the kuhkey logo
+        if letter.is_empty() {
+            return rsx! {
+                img { class: "w-20 h-20", src: LOGO, alt: "" }
+            };
+        }
         return rsx! {
-            img { class: "w-20 h-20", src: LOGO, alt: "" }
+            div { class: "w-20 h-20 border-2 border-neutral-500 rounded-xl flex items-center justify-center bg-brand-udder-pink text-brand-ink text-4xl font-bold",
+                "{letter}"
+            }
         };
     }
 
