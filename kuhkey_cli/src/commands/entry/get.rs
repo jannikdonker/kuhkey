@@ -20,7 +20,7 @@ pub struct GetArgs {
         short,
         long,
         value_parser = ["id", "name", "username", "password", "url", "notes"],
-        conflicts_with_all = ["show_id", "password", "notes", "all"]
+        conflicts_with_all = ["id", "password", "notes", "all"]
     )]
     pub field: Option<String>,
 
@@ -30,7 +30,7 @@ pub struct GetArgs {
 
     /// Show entry UUID
     #[arg(long)]
-    pub show_id: bool,
+    pub id: bool,
 
     /// Show entry password
     #[arg(short, long)]
@@ -84,7 +84,7 @@ impl GetArgs {
         }
 
         println!("{}", entry.get_name());
-        if self.show_id || self.all {
+        if self.id || self.all {
             print_field("ID:", &entry.get_id().to_string());
         }
         print_field("Username:", entry.get_username());
@@ -236,7 +236,7 @@ mod tests {
         let parsed = TestCli::try_parse_from(["get", "GitHub", "--show-id", "-p", "-n"]).unwrap();
         assert_eq!(parsed.args.entry, "GitHub");
         assert!(
-            parsed.args.show_id && parsed.args.password && parsed.args.notes && !parsed.args.all
+            parsed.args.id && parsed.args.password && parsed.args.notes && !parsed.args.all
         );
 
         let parsed = TestCli::try_parse_from(["get", "123", "-f", "password"]).unwrap();
