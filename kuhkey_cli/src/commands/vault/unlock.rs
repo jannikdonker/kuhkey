@@ -1,5 +1,5 @@
 use anyhow::{Context, Result, bail};
-use clap::Args;
+use clap::{ArgGroup, Args};
 use colored::Colorize;
 use kuhkey_core::session::{DEFAULT_SESSION_TTL, SESSION_ENV_VAR, Session};
 use std::time::Duration;
@@ -11,19 +11,9 @@ use super::load_vaults;
 const MAX_TTL_MINUTES: u64 = 1440;
 
 #[derive(Debug, Args)]
+// exactly one of --id / --name, --ttl is not part of the group
+#[command(group(ArgGroup::new("vault").required(true).multiple(false).args(["id", "name"])))]
 pub struct UnlockArgs {
-    #[command(flatten)]
-    pub vault: WhichVault,
-
-    /// how long the session lasts in minutes
-    #[arg(long, value_parser = clap::value_parser!(u64).range(1..=MAX_TTL_MINUTES))]
-    pub ttl: Option<u64>,
-}
-
-// own struct so the "only one" rule is just for id and name, not for ttt
-#[derive(Debug, Args)]
-#[group(required = true, multiple = false)]
-pub struct WhichVault {
     /// Id of the vault
     #[arg(long)]
     pub id: Option<String>,
@@ -31,6 +21,10 @@ pub struct WhichVault {
     /// Name of the vault
     #[arg(long)]
     pub name: Option<String>,
+
+    /// how long the session lasts in minutes
+    #[arg(long, value_parser = clap::value_parser!(u64).range(1..=MAX_TTL_MINUTES))]
+    pub ttl: Option<u64>,
 }
 
 impl UnlockArgs {
@@ -41,12 +35,12 @@ impl UnlockArgs {
             bail!("No vaults found. Create one with `vault create` first.");
         }
 
-        let vault = if let Some(id) = self.vault.id {
+        let vault = if let Some(id) = self.id {
             vaults
                 .into_iter()
                 .find(|v| v.get_id().to_string() == id)
                 .with_context(|| format!("No vault with id {id} found"))?
-        } else if let Some(name) = self.vault.name {
+        } else if let Some(name) = self.name {
             vaults
                 .into_iter()
                 .find(|v| v.get_name() == name)

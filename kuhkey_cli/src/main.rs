@@ -135,7 +135,7 @@ mod tests {
             panic!("expected vault unlock subcommand");
         };
         assert_eq!(args.ttl, Some(120));
-        assert_eq!(args.vault.name, Some(String::from("personal")));
+        assert_eq!(args.name, Some(String::from("personal")));
     }
 
     // true if "vault unlock --name personal --ttl <ttl>" parses
