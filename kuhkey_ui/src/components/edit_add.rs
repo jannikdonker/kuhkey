@@ -1,43 +1,11 @@
+use super::generator_settings::{GeneratorSettings, SettingsKind};
 use crate::shared::Button;
 use dioxus::prelude::*;
 use kuhkey_core::Entry;
-use kuhkey_core::generator::{MAXIMUM_PASSWORD_LENGTH, PasswordOptions, generate_password};
-
-#[component]
-fn NumberField(text: String, mut state: Signal<usize>) -> Element {
-    rsx! {
-        label { class: "flex items-center gap-2",
-            "{text}"
-            input {
-                class: "w-16 px-2 py-1 bg-transparent border border-line rounded outline-none focus:border-brand-udder-pink-hover",
-                r#type: "number",
-                min: "1",
-                max: "{MAXIMUM_PASSWORD_LENGTH}",
-                value: "{state}",
-                oninput: move |e| {
-                    if let Ok(n) = e.value().parse() {
-                        state.set(n);
-                    }
-                },
-            }
-        }
-    }
-}
-
-#[component]
-fn Checkbox(text: String, mut state: Signal<bool>) -> Element {
-    rsx! {
-        label { class: "flex items-center gap-2 cursor-pointer",
-            input {
-                class: "accent-brand-udder-pink-hover",
-                r#type: "checkbox",
-                checked: state(),
-                onchange: move |e| state.set(e.checked()),
-            }
-            "{text}"
-        }
-    }
-}
+use kuhkey_core::generator::{
+    PassphraseOptions, PasswordOptions, UsernameOptions, generate_passphrase, generate_password,
+    generate_username,
+};
 
 #[component]
 pub fn EditAdd(
@@ -50,15 +18,33 @@ pub fn EditAdd(
     let mut password = use_signal(|| entry.get_password().to_owned());
     let mut url = use_signal(|| entry.get_url().to_owned());
     let mut notes = use_signal(|| entry.get_notes().to_owned());
-    let length = use_signal(|| 20usize);
-    let uppercase = use_signal(|| true);
-    let lowercase = use_signal(|| true);
-    let numbers = use_signal(|| true);
-    let symbols = use_signal(|| true);
-    let exclude_lookalikes = use_signal(|| false);
-    let mut error = use_signal(|| None::<String>);
+    let password_options = use_signal(PasswordOptions::default);
+    let mut username_error = use_signal(|| None::<String>);
+    let username_options = use_signal(UsernameOptions::default);
+    let mut password_error = use_signal(|| None::<String>);
+    let passphrase_options = use_signal(PassphraseOptions::default);
+    let mut passphrase_error = use_signal(|| None::<String>);
+    let password_mode = use_signal(|| SettingsKind::Password);
+    let mode_error = match password_mode() {
+        SettingsKind::Passphrase => passphrase_error(),
+        _ => password_error(),
+    };
 
+    let mut settings = use_signal(|| None::<SettingsKind>);
     let input_class = "w-full px-3 py-2 bg-transparent border border-line rounded outline-none focus:border-brand-udder-pink-hover";
+
+    if let Some(kind) = settings() {
+        return rsx! {
+            GeneratorSettings {
+                kind,
+                password_options,
+                username_options,
+                passphrase_options,
+                password_mode,
+                on_back: move |_| settings.set(None),
+            }
+        };
+    }
 
     //TODO: design
     rsx! {
@@ -66,41 +52,61 @@ pub fn EditAdd(
             div { class: "flex flex-col gap-3 w-full px-3 py-2 border border-line rounded outline-none focus:border-brand-udder-pink-hover",
                 input { class: input_class, placeholder: "Name", value: "{name}", oninput: move |e| name.set(e.value()) }
                 input { class: input_class, placeholder: "URL", value: "{url}", oninput: move |e| url.set(e.value()) }
-                input { class: input_class, placeholder: "Username", value: "{username}", oninput: move |e| username.set(e.value()) }
-                div {
-                    input { class: input_class, placeholder: "Password", value: "{password}", oninput: move |e| password.set(e.value()) }
-                    div { class: "flex flex-wrap gap-4 mt-2",
-                        NumberField { text: "Length", state: length }
-                        Checkbox { text: "A-Z", state: uppercase }
-                        Checkbox { text: "a-z", state: lowercase }
-                        Checkbox { text: "0-9", state: numbers }
-                        Checkbox { text: "!&@%#", state: symbols }
-                        Checkbox { text: "Exclude lookalikes", state: exclude_lookalikes }
-                    }
-                    button {
-                        class: "mt-2 px-2 py-1 border border-line rounded hover:border-brand-udder-pink-hover cursor-pointer",
-                        onclick: move |_| {
-                            let options = PasswordOptions {
-                                length: length(),
-                                uppercase: uppercase(),
-                                lowercase: lowercase(),
-                                numbers: numbers(),
-                                symbols: symbols(),
-                                exclude_lookalikes: exclude_lookalikes(),
-                            };
-                            match generate_password(&options) {
-                                Ok(pw) => {
-                                    password.set(pw);
-                                    error.set(None);
+                div { class: "relative",
+                    input { class: "{input_class} pr-24", placeholder: "Username", value: "{username}", oninput: move |e| username.set(e.value()) }
+                    div { class: "absolute right-2 top-1/2 -translate-y-1/2 flex gap-3",
+                        button {
+                            class: "px-2 py-1 text-sm border border-line rounded bg-page hover:border-brand-udder-pink-hover cursor-pointer",
+                            onclick: move |_| {
+                                match generate_username(&username_options()) {
+                                    Ok(u) => { username.set(u); username_error.set(None); }
+                                    Err(e) => username_error.set(Some(e.to_string())),
                                 }
-                                Err(e) => error.set(Some(e.to_string())),
-                            }
-                        },
-                        "Generate"
+                            },
+                            "Generate"
+                        }
+                        button {
+                            class: "px-2 py-1 text-sm border border-line rounded bg-page hover:border-brand-udder-pink-hover cursor-pointer",
+                            onclick: move |_| {
+                                settings.set(Some(SettingsKind::Username))
+                            },
+                            "Settings"
+                        }
                     }
-                    if let Some(msg) = error() {
+                    if let Some(msg) = username_error() {
                         p { class: "mt-1 text-sm text-error", "{msg}" }
                     }
+                }
+                div { class: "relative",
+                    input { class: "{input_class} pr-48", placeholder: "Password", value: "{password}", oninput: move |e| password.set(e.value()) }
+                    div { class: "absolute right-2 top-1/2 -translate-y-1/2 flex gap-3",
+                        button {
+                            class: "px-2 py-1 text-sm border border-line rounded bg-page hover:border-brand-udder-pink-hover cursor-pointer",
+                            onclick: move |_| {
+                                match password_mode() {
+                                    SettingsKind::Passphrase => match generate_passphrase(&passphrase_options()) {
+                                        Ok(p) => { password.set(p); passphrase_error.set(None); }
+                                        Err(e) => passphrase_error.set(Some(e.to_string())),
+                                    },
+                                    _ => match generate_password(&password_options()) {
+                                        Ok(p) => { password.set(p); password_error.set(None); }
+                                        Err(e) => password_error.set(Some(e.to_string())),
+                                    },
+                                }
+                            },
+                            "Generate"
+                        }
+                        button {
+                            class: "px-2 py-1 text-sm border border-line rounded bg-page hover:border-brand-udder-pink-hover cursor-pointer",
+                            onclick: move |_| {
+                                settings.set(Some(password_mode()))
+                            },
+                            "Settings"
+                        }
+                    }
+                }
+                if let Some(msg) = mode_error {
+                    p { class: "mt-1 text-sm text-error", "{msg}" }
                 }
                 textarea { class: "resize-y min-h-24 px-3 py-2 bg-transparent border border-line rounded outline-none focus:border-brand-udder-pink-hover", placeholder: "Notes", value: "{notes}", oninput: move |e| notes.set(e.value()) }
             }
