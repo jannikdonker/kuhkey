@@ -11,7 +11,6 @@ use super::load_vaults;
 const MAX_TTL_MINUTES: u64 = 1440;
 
 #[derive(Debug, Args)]
-// exactly one of --id / --name, --ttl is not part of the group
 #[command(group(ArgGroup::new("vault").required(true).multiple(false).args(["id", "name"])))]
 pub struct UnlockArgs {
     /// Id of the vault
