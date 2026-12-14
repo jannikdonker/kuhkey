@@ -1,9 +1,14 @@
 use anyhow::{Result, bail};
 use clap::Args;
-use kuhkey_core::Entry;
+use colored::Colorize;
+use kuhkey_core::{
+    Entry,
+    clipboard::{KuhKeyClipboard, UserAgent},
+};
 use uuid::Uuid;
+use zeroize::Zeroizing;
 
-use crate::commands::vault::get_unlocked_vault;
+use crate::commands::{CLIPBOARD_CLEAR_TIMEOUT, vault::get_unlocked_vault};
 
 #[derive(Debug, Default, Args)]
 pub struct GetArgs {
@@ -18,6 +23,10 @@ pub struct GetArgs {
         conflicts_with_all = ["show_id", "password", "notes", "all"]
     )]
     pub field: Option<String>,
+
+    /// Copy the --field value to the clipboard instead of printing it
+    #[arg(short, long, requires = "field")]
+    pub copy: bool,
 
     /// Show entry UUID
     #[arg(long)]
@@ -41,15 +50,35 @@ impl GetArgs {
         let vault = get_unlocked_vault()?;
         let entry = find_entry(vault.get_entries(), self.entry)?;
 
+        // Output a single value: printed, or copied with --copy
         if let Some(field) = self.field.as_deref() {
-            match field {
-                "id" => println!("{}", entry.get_id()),
-                "name" => println!("{}", entry.get_name()),
-                "username" => println!("{}", entry.get_username()),
-                "password" => println!("{}", entry.get_password()),
-                "url" => println!("{}", entry.get_url()),
-                "notes" => println!("{}", entry.get_notes()),
+            let value = Zeroizing::new(match field {
+                "id" => entry.get_id().to_string(),
+                "name" => entry.get_name().to_string(),
+                "username" => entry.get_username().to_string(),
+                "password" => entry.get_password().to_string(),
+                "url" => entry.get_url().to_string(),
+                "notes" => entry.get_notes().to_string(),
                 _ => unreachable!("clap validates --field"),
+            });
+
+            if self.copy {
+                // Don't fall back to printing, the user asked for the value to stay off screen
+                let copied = KuhKeyClipboard::new().and_then(|mut clipboard| {
+                    clipboard.copy_item(&value, CLIPBOARD_CLEAR_TIMEOUT, UserAgent::Cli)
+                });
+                if copied.is_none() {
+                    bail!("Could not copy to the clipboard, run without --copy to print it");
+                }
+
+                let message = format!(
+                    "Copied the {field} of '{}' to the clipboard (cleared in {}s)",
+                    entry.get_name(),
+                    CLIPBOARD_CLEAR_TIMEOUT.as_secs()
+                );
+                eprintln!("{}", message.green());
+            } else {
+                println!("{}", value.as_str());
             }
             return Ok(());
         }
@@ -213,6 +242,12 @@ mod tests {
         let parsed = TestCli::try_parse_from(["get", "123", "-f", "password"]).unwrap();
         assert_eq!(parsed.args.entry, "123");
         assert_eq!(parsed.args.field.as_deref(), Some("password"));
+
+        let parsed = TestCli::try_parse_from(["get", "GitHub", "-c", "-f", "username"]).unwrap();
+        assert!(parsed.args.copy);
+        assert_eq!(parsed.args.field.as_deref(), Some("username"));
+
+        assert!(TestCli::try_parse_from(["get", "GitHub", "-c"]).is_err());
 
         assert!(TestCli::try_parse_from(["get"]).is_err());
         assert!(TestCli::try_parse_from(["get", "GitHub", "GitLab"]).is_err());
