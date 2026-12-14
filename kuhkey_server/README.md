@@ -8,6 +8,21 @@ Create a directory `temp` in the root directory of kuhkey
 
 Create a `vaults` directory inside of `temp`
 
+## GeoIP database
+
+The caller country lookup needs the free DB-IP country database in `temp/dbip-country-lite.mmdb`.
+Download it by running one of these from the root directory of kuhkey:
+
+```sh
+# Windows
+powershell -ExecutionPolicy Bypass -File kuhkey_server/get_geoip.ps1
+
+# Linux / macOS / Git Bash
+sh kuhkey_server/get_geoip.sh
+```
+
+IP geolocation by [DB-IP](https://db-ip.com), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+
 # API Calls
 
 These API calls are exposed:

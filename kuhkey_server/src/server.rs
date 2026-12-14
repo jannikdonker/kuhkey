@@ -1,9 +1,10 @@
 use axum::{
     Json, Router,
-    extract::{FromRef, FromRequestParts, State},
+    extract::{ConnectInfo, FromRef, FromRequestParts, State},
     http::request::Parts,
 };
 use kuhkey_core::auth::RawBearerToken;
+use maxminddb::{Reader, geoip2};
 use reqwest::{StatusCode, header::AUTHORIZATION};
 use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
@@ -18,10 +19,12 @@ use zeroize::{Zeroize, ZeroizeOnDrop};
 const BASE_VAULT_PATH: &str = "temp/vaults";
 const DATABASE_PATH: &str = "temp/kuhkey_server.db";
 const FILE_EXTENSION: &str = "barn";
+const GEOIP_PATH: &str = "temp/dbip-country-lite.mmdb";
 
 #[derive(Clone)]
 struct AppState {
     connection: Arc<Mutex<Connection>>,
+    geoip: Arc<Reader<Vec<u8>>>,
 }
 
 pub struct AuthUser {
@@ -258,14 +261,15 @@ async fn db_get_user_vault_with_name(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
     {
         let vault_path = entry.path();
-        let vault_bytes = tokio::fs::read(&vault_path)
+        let header = kuhkey_core::VaultHeader::async_read_from_disk(&vault_path)
             .await
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
-        let locked_vault = kuhkey_core::VaultLocked::from_bytes(&vault_bytes)
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-
-        if locked_vault.get_name() == &vaultname {
+        // only read the whole file if the name matches
+        if header.get_name() == &vaultname {
+            let vault_bytes = tokio::fs::read(&vault_path)
+                .await
+                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
             return Ok(Json(vault_bytes));
         }
     }
@@ -301,16 +305,14 @@ async fn db_get_all_vaults_from_user(
             continue;
         }
 
-        let vault_bytes = tokio::fs::read(&entry_path)
+        let header = kuhkey_core::VaultHeader::async_read_from_disk(&entry_path)
             .await
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-        let locked_vault = kuhkey_core::VaultLocked::from_bytes(&vault_bytes)
             .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
         user_vaults.push(VaultNameIdPair {
-            vault_id: locked_vault.get_id().to_string(),
-            vault_name: locked_vault.get_name().to_string(),
-            entries_count: locked_vault.get_header().get_entries_count(),
+            vault_id: header.get_id().to_string(),
+            vault_name: header.get_name().to_string(),
+            entries_count: header.get_entries_count(),
         });
     }
 
@@ -382,19 +384,16 @@ async fn db_is_sync_needed(
         .join(&auth.user_id)
         .join(format!("{vault_id}.{FILE_EXTENSION}"));
 
-    let db_vault_bytes = match tokio::fs::read(&vault_path).await {
-        Ok(bytes) => bytes,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-            // When the vault does not exist on the server, the client needs to sync
-            return Ok(Json(true));
-        }
-        Err(_) => return Err(StatusCode::INTERNAL_SERVER_ERROR),
-    };
+    // When the vault does not exist on the server, the client needs to sync
+    if !vault_path.exists() {
+        return Ok(Json(true));
+    }
 
-    let db_vault = kuhkey_core::VaultLocked::from_bytes(&db_vault_bytes)
+    let header = kuhkey_core::VaultHeader::async_read_from_disk(&vault_path)
+        .await
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
-    let db_vault_modified = db_vault.get_header().get_modified();
+    let db_vault_modified = header.get_modified();
 
     // The modified time of the client vault and the server vault are not the same => sync
     let need_sync = db_vault_modified != vault_modified;
@@ -461,10 +460,48 @@ async fn db_sync_vault(
     Ok(Json(synced_vault))
 }
 
+/// GET /api/v1/get_country
+// TODO: only for testing on a real server, remove once country_id gets stored on create_user
+async fn get_country(
+    State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+) -> Result<Json<String>, StatusCode> {
+    let ip = addr.ip();
+
+    // search the ip in the db
+    let result = match state.geoip.lookup(ip) {
+        Ok(result) => result,
+        Err(_) => return Err(StatusCode::INTERNAL_SERVER_ERROR),
+    };
+
+    // read the country data from the entry
+    let data: Option<geoip2::Country> = match result.decode() {
+        Ok(data) => data,
+        Err(_) => return Err(StatusCode::INTERNAL_SERVER_ERROR),
+    };
+
+    // no entry for this ip, e.g. 127.0.0.1 when testing localy
+    let Some(data) = data else {
+        return Err(StatusCode::NOT_FOUND);
+    };
+
+    // entry found but no country code in it
+    let Some(code) = data.country.iso_code else {
+        return Err(StatusCode::NOT_FOUND);
+    };
+
+    Ok(Json(code.to_string()))
+}
+
 /// Handles routing
 fn app(conn: Connection) -> Router {
+    // load the db once at startup
+    let geoip = Reader::open_readfile(GEOIP_PATH)
+        .expect("geoip db missing, run kuhkey_server/get_geoip.ps1");
+
     let state = AppState {
         connection: Arc::new(Mutex::new(conn)),
+        geoip: Arc::new(geoip),
     };
     Router::new()
         .route(
@@ -496,6 +533,7 @@ fn app(conn: Connection) -> Router {
             axum::routing::get(db_is_sync_needed),
         )
         .route("/api/v1/sync_vault", axum::routing::post(db_sync_vault))
+        .route("/api/v1/get_country", axum::routing::get(get_country))
         .with_state(state)
 }
 
@@ -515,9 +553,12 @@ pub async fn start_server() -> rusqlite::Result<()> {
         .expect("failed to bind port 8080");
 
     tracing::info!("KuhKey server listening on http://{addr}");
-    axum::serve(listener, app(connection))
-        .await
-        .expect("server error");
+    axum::serve(
+        listener,
+        app(connection).into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .await
+    .expect("server error");
 
     Ok(())
 }

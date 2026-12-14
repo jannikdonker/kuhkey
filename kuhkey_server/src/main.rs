@@ -247,6 +247,21 @@ impl KuhKeyClient {
 
         kuhkey_core::VaultLocked::from_bytes(&synced_vault)
     }
+
+    /// request the country code of the caller (e.g. "CZ")
+    // TODO: temp for testing, remove together with the endpoint
+    pub async fn get_country(&self) -> anyhow::Result<String> {
+        let country: String = self
+            .client
+            .get(format!("{BASE_URL}/get_country"))
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+
+        Ok(country)
+    }
 }
 
 // TODO: This will later be a lib.rs file, exposing just the Server struct and its's calls

@@ -15,8 +15,12 @@ use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 use ::dirs::data_dir;
 
+use std::io::Read;
+
 pub mod auth;
+pub mod clipboard;
 pub mod generator;
+pub mod session;
 
 pub const APP_ID: &str = "de.kuhkey";
 
@@ -24,12 +28,14 @@ const MAGIC_BYTES: [u8; 4] = *b"KUHV";
 const VAULT_VERSION: u32 = 1;
 const NONCE_LEN: usize = 24; // 24 for XChaCha20 (12 for AES-GCM)
 const SALT_LEN: usize = 16; // 16 for Argon2
-const KEY_LEN: usize = 32;
+pub const KEY_LEN: usize = 32;
 
 /// MAGIC_BYTES + VERSION + UUID + NONCE + SALT + KdFParams + Timestamps + entries count + name length (u8).
 /// The variable-length vault name follows directly after.
 const HEADER_FIXED_LEN: usize = 4 + 4 + 16 + NONCE_LEN + SALT_LEN + 12 + 3 * 8 + 4 + 1;
 
+// fixed part + longest possible name = 360 bytes
+const HEADER_MAX_LEN: usize = HEADER_FIXED_LEN + MAX_VAULT_NAME_LEN;
 /// The name length is stored as a u8
 const MAX_VAULT_NAME_LEN: usize = u8::MAX as usize;
 
@@ -242,7 +248,7 @@ impl Entry {
     }
 }
 
-fn current_timestamp_secs() -> u64 {
+pub(crate) fn current_timestamp_secs() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
@@ -475,6 +481,32 @@ impl VaultHeader {
         };
         Ok((header, payload))
     }
+    /// reads only the header part of the file, not the whole vault
+    pub fn read_from_disk(path: &Path) -> Result<Self> {
+        let file = std::fs::File::open(path)?;
+        let mut bytes = Vec::new();
+        // should be very performant because of file take, since we only get max 360 bytes back
+        file.take(HEADER_MAX_LEN as u64).read_to_end(&mut bytes)?;
+
+        let (header, _) = Self::from_bytes(&bytes)?;
+        Ok(header)
+    }
+
+    /// Async version of `VaultHeader::read_from_disk`
+    #[cfg(not(target_arch = "wasm32"))]
+    pub async fn async_read_from_disk(path: &Path) -> Result<Self> {
+        use tokio::io::AsyncReadExt;
+
+        let file = tokio::fs::File::open(path).await?;
+        let mut bytes = Vec::new();
+        file.take(HEADER_MAX_LEN as u64)
+            .read_to_end(&mut bytes)
+            .await?;
+
+        let (header, _) = Self::from_bytes(&bytes)?;
+
+        Ok(header)
+    }
 }
 
 /// An encrypted vault containing a plaintext header and an authenticated ciphertext payload.
@@ -534,10 +566,34 @@ impl VaultLocked {
             std::fs::create_dir_all(parent)?;
         }
 
+        // Write to a temporary file first and on success atomically switch the temp file with the real one
+        // We do this so in case of a writing failure, we only lose the temporary file and not the actual vault
         let tmp_path = path.with_added_extension("tmp");
 
         std::fs::write(&tmp_path, self.to_bytes())?;
         std::fs::rename(&tmp_path, &path)?;
+        Ok(path)
+    }
+
+    /// Async version of `VaultLocked::write_to_disk`
+    #[cfg(not(target_arch = "wasm32"))]
+    pub async fn async_write_to_disk(&self, path: Option<&Path>) -> Result<PathBuf> {
+        let path = match path {
+            Some(p) => p.to_path_buf(),
+            None => data_dir()
+                .context("could not find data directory")?
+                .join(APP_ID)
+                .join(format!("{}.barn", self.header.id)),
+        };
+
+        if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty()) {
+            tokio::fs::create_dir_all(parent).await?;
+        }
+
+        let tmp_path = path.with_added_extension("tmp");
+
+        tokio::fs::write(&tmp_path, self.to_bytes()).await?;
+        tokio::fs::rename(&tmp_path, &path).await?;
         Ok(path)
     }
 
@@ -547,12 +603,32 @@ impl VaultLocked {
         Self::from_bytes(&bytes)
     }
 
+    /// Async version of `VaultLocked::read_from_disk`
+    #[cfg(not(target_arch = "wasm32"))]
+    pub async fn async_read_from_disk(path: &Path) -> Result<Self> {
+        let bytes = tokio::fs::read(path).await?;
+        Self::from_bytes(&bytes)
+    }
+
+    /// Derives the 32-byte encryption key for this vault from `password` using its stored salt and KDF parameters.
+    pub fn derive_key(&self, password: &str) -> Result<Zeroizing<[u8; KEY_LEN]>> {
+        derive_key(
+            password.as_bytes(),
+            &self.header.salt,
+            self.header.kdf_params,
+        )
+    }
+
     /// Decrypts a locked vault. Fails on a wrong password or a modified vault.
     pub fn unlock(&self, password: &str) -> Result<VaultUnlocked> {
+        let key = self.derive_key(password)?;
+        self.unlock_with_key(&key)
+    }
+
+    /// Decrypts a locked vault directly with a pre-derived 32-byte key (skips Argon2).
+    pub fn unlock_with_key(&self, key: &[u8; KEY_LEN]) -> Result<VaultUnlocked> {
         let header = &self.header;
-        let key = derive_key(password.as_bytes(), &header.salt, header.kdf_params)?;
         let cipher = XChaCha20Poly1305::new_from_slice(&key[..])?;
-        drop(key); // explicit drop
 
         let header_bytes = header.to_bytes();
         let plaintext = Zeroizing::new(
@@ -670,13 +746,27 @@ impl VaultUnlocked {
     pub fn lock(&self, password: &str) -> Result<VaultLocked> {
         // Keep id, name and kdf params of the vault, only salt and nonce are renewed
         let mut header = self.header.clone();
-        header.entries_count = self.entries.len() as u32;
         getrandom::fill(&mut header.salt)?;
-        getrandom::fill(&mut header.nonce)?;
 
         let key = derive_key(password.as_bytes(), &header.salt, header.kdf_params)?;
+        self.encrypt_with_header(header, &key)
+    }
+
+    /// Encrypts the entries directly with a pre-derived 32-byte key (skips Argon2).
+    /// Keeps the existing salt so `key` (and the original password) remain valid, and generates a fresh random nonce.
+    pub fn lock_with_key(&self, key: &[u8; KEY_LEN]) -> Result<VaultLocked> {
+        self.encrypt_with_header(self.header.clone(), key)
+    }
+
+    fn encrypt_with_header(
+        &self,
+        mut header: VaultHeader,
+        key: &[u8; KEY_LEN],
+    ) -> Result<VaultLocked> {
+        header.entries_count = self.entries.len() as u32;
+        getrandom::fill(&mut header.nonce)?;
+
         let cipher = XChaCha20Poly1305::new_from_slice(&key[..])?;
-        drop(key); // explicit drop
 
         // Each entry is prefixed with its u32 length so unlock_vault can split them again.
         // Capacity is reserved up front so no unzeroized copies are left behind by reallocations.
@@ -716,6 +806,20 @@ fn derive_key(password: &[u8], salt: &[u8], p: KdfParams) -> Result<Zeroizing<[u
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    impl VaultUnlocked {
+        pub(crate) fn new_for_test(name: &str) -> Self {
+            let fast_kdf = KdfParams {
+                m_cost: 8,
+                t_cost: 1,
+                p_cost: 1,
+            };
+            Self {
+                header: VaultHeader::new(name, fast_kdf).unwrap(),
+                entries: Vec::new(),
+            }
+        }
+    }
 
     #[test]
     fn from_timestamp_roundtrips_normal_values() {
@@ -1411,5 +1515,207 @@ mod tests {
         // The header is still intact so reading succeeds, but the auth tag no longer matches
         let locked = VaultLocked::read_from_disk(&path).unwrap();
         assert!(locked.unlock("master").is_err());
+    }
+
+    #[test]
+    fn header_read_from_disk_matches_full_read() {
+        let dir = TempDir::new();
+        let path = locked_vault()
+            .write_to_disk(Some(&dir.0.join("vault.barn")))
+            .unwrap();
+
+        let h = VaultHeader::read_from_disk(&path).unwrap();
+        let full = VaultLocked::read_from_disk(&path).unwrap();
+        assert_eq!(h.to_bytes(), full.get_header().to_bytes());
+    }
+
+    #[test]
+    fn header_read_from_disk_works_on_file_smaller_than_max_len() {
+        let dir = TempDir::new();
+        let path = dir.0.join("vault.barn");
+        let mut h = header();
+        h.name.clear();
+        // only 105 bytes, way less than HEADER_MAX_LEN
+        std::fs::write(&path, h.to_bytes()).unwrap();
+
+        let r = VaultHeader::read_from_disk(&path).unwrap();
+        assert_eq!(r.get_id(), h.get_id());
+        assert_eq!(r.get_name(), "");
+    }
+
+    #[test]
+    fn header_read_from_disk_reads_max_len_name() {
+        let dir = TempDir::new();
+        let path = dir.0.join("vault.barn");
+        let mut h = header();
+        h.name = "a".repeat(MAX_VAULT_NAME_LEN);
+        // header is exactly HEADER_MAX_LEN, payload after it must be ignored
+        let mut bytes = h.to_bytes();
+        assert_eq!(bytes.len(), HEADER_MAX_LEN);
+        bytes.extend_from_slice(&[0xAB; 64]);
+        std::fs::write(&path, bytes).unwrap();
+
+        let r = VaultHeader::read_from_disk(&path).unwrap();
+        assert_eq!(r.get_name(), h.get_name());
+    }
+
+    #[test]
+    fn header_read_from_disk_rejects_non_vault_file() {
+        let dir = TempDir::new();
+        let path = dir.0.join("vault.barn");
+        std::fs::write(&path, b"definitely not a vault").unwrap();
+        assert!(VaultHeader::read_from_disk(&path).is_err());
+    }
+
+    #[test]
+    fn header_read_from_disk_rejects_missing_file() {
+        let dir = TempDir::new();
+        assert!(VaultHeader::read_from_disk(&dir.0.join("missing.barn")).is_err());
+    }
+
+    #[test]
+    fn unlock_and_lock_with_key_roundtrip() {
+        let locked = locked_vault();
+        let key = locked.derive_key("master").unwrap();
+
+        let mut unlocked = locked.unlock_with_key(&key).unwrap();
+        unlocked.add_entry(Entry::new("GitHub", "gh", "octo", "github.com", ""));
+
+        let relocked = unlocked.lock_with_key(&key).unwrap();
+        assert_eq!(relocked.header.salt, locked.header.salt);
+        assert_ne!(relocked.header.nonce, locked.header.nonce);
+
+        assert_eq!(relocked.unlock_with_key(&key).unwrap().entries.len(), 3);
+        assert_eq!(relocked.unlock("master").unwrap().entries.len(), 3);
+    }
+
+    #[test]
+    fn unlock_with_key_rejects_wrong_key() {
+        let locked = locked_vault();
+        assert!(locked.unlock_with_key(&[0u8; KEY_LEN]).is_err());
+    }
+
+    #[cfg(not(target_arch = "wasm32"))]
+    mod async_tests {
+        use super::*;
+
+        #[tokio::test]
+        async fn async_write_read_disk_roundtrip() {
+            let dir = TempDir::new();
+            let path = dir.0.join("vault.barn");
+            let locked = locked_vault();
+
+            let written = locked.async_write_to_disk(Some(&path)).await.unwrap();
+            assert_eq!(written, path);
+            assert_eq!(tokio::fs::read(&path).await.unwrap(), locked.to_bytes());
+
+            let read = VaultLocked::async_read_from_disk(&path).await.unwrap();
+            assert_eq!(read.get_id(), locked.get_id());
+            assert_eq!(read.get_name(), "Personal");
+            assert_eq!(read.to_bytes(), locked.to_bytes());
+        }
+
+        #[tokio::test]
+        async fn async_write_to_disk_creates_missing_parent_dirs() {
+            let dir = TempDir::new();
+            let path = dir.0.join("nested").join("dirs").join("vault.barn");
+            let locked = locked_vault();
+
+            locked.async_write_to_disk(Some(&path)).await.unwrap();
+            assert_eq!(
+                VaultLocked::async_read_from_disk(&path)
+                    .await
+                    .unwrap()
+                    .to_bytes(),
+                locked.to_bytes()
+            );
+        }
+
+        #[tokio::test]
+        async fn async_write_to_disk_overwrites_existing_file_without_tmp_leftover() {
+            let dir = TempDir::new();
+            let path = dir.0.join("vault.barn");
+            tokio::fs::write(&path, [0xAB; 4096]).await.unwrap();
+            let locked = locked_vault();
+
+            locked.async_write_to_disk(Some(&path)).await.unwrap();
+            assert_eq!(tokio::fs::read(&path).await.unwrap(), locked.to_bytes());
+
+            let files: Vec<_> = std::fs::read_dir(&dir.0)
+                .unwrap()
+                .map(|e| e.unwrap().file_name())
+                .collect();
+            assert_eq!(files, ["vault.barn"]);
+        }
+
+        #[tokio::test]
+        async fn async_write_to_disk_defaults_to_data_dir() {
+            let locked = locked_vault();
+            let expected = data_dir()
+                .unwrap()
+                .join(APP_ID)
+                .join(format!("{}.barn", locked.get_id()));
+
+            let path = locked.async_write_to_disk(None).await.unwrap();
+            let read = VaultLocked::async_read_from_disk(&path).await;
+            let _ = tokio::fs::remove_file(&path).await;
+
+            assert_eq!(path, expected);
+            assert_eq!(read.unwrap().to_bytes(), locked.to_bytes());
+        }
+
+        #[tokio::test]
+        async fn async_read_from_disk_rejects_missing_and_invalid_files() {
+            let dir = TempDir::new();
+            assert!(
+                VaultLocked::async_read_from_disk(&dir.0.join("missing.barn"))
+                    .await
+                    .is_err()
+            );
+
+            let bad_path = dir.0.join("bad.barn");
+            tokio::fs::write(&bad_path, b"not a vault").await.unwrap();
+            assert!(VaultLocked::async_read_from_disk(&bad_path).await.is_err());
+        }
+
+        #[tokio::test]
+        async fn async_header_read_from_disk_matches_full_read() {
+            let dir = TempDir::new();
+            let path = locked_vault()
+                .async_write_to_disk(Some(&dir.0.join("vault.barn")))
+                .await
+                .unwrap();
+
+            let h = VaultHeader::async_read_from_disk(&path).await.unwrap();
+            let full = VaultLocked::async_read_from_disk(&path).await.unwrap();
+            assert_eq!(h.to_bytes(), full.get_header().to_bytes());
+        }
+
+        #[tokio::test]
+        async fn async_header_read_from_disk_handles_empty_and_max_len_names() {
+            let dir = TempDir::new();
+
+            // Smaller than HEADER_MAX_LEN (empty name)
+            let short_path = dir.0.join("short.barn");
+            let mut h_short = header();
+            h_short.name.clear();
+            tokio::fs::write(&short_path, h_short.to_bytes())
+                .await
+                .unwrap();
+            let r_short = VaultHeader::async_read_from_disk(&short_path)
+                .await
+                .unwrap();
+            assert_eq!(r_short.get_name(), "");
+
+            // Exact HEADER_MAX_LEN + trailing payload
+            let max_path = dir.0.join("max.barn");
+            let mut h_max = header();
+            h_max.name = "a".repeat(MAX_VAULT_NAME_LEN);
+            let mut bytes = h_max.to_bytes();
+            bytes.extend_from_slice(&[0xAB; 64]);
+            tokio::fs::write(&max_path, bytes).await.unwrap();
+            let r_max = VaultHeader::async_read_from_disk(&max_path).await.unwrap();
+            assert_eq!(r_max.get_name(), h_max.get_name());
+        }
     }
 }
