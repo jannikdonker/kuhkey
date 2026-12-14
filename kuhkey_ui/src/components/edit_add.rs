@@ -8,11 +8,7 @@ use kuhkey_core::generator::{
 };
 
 #[component]
-pub fn EditAdd(
-    entry: Entry,
-    on_save: EventHandler<Entry>,
-    on_cancel: EventHandler<()>,
-) -> Element {
+pub fn EditAdd(entry: Entry, on_save: EventHandler<Entry>, on_cancel: EventHandler<()>) -> Element {
     let mut name = use_signal(|| entry.get_name().to_owned());
     let mut username = use_signal(|| entry.get_username().to_owned());
     let mut password = use_signal(|| entry.get_password().to_owned());
