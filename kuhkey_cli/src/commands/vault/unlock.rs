@@ -1,13 +1,17 @@
 use anyhow::{Context, Result, bail};
-use clap::Args;
+use clap::{ArgGroup, Args};
 use colored::Colorize;
 use kuhkey_core::session::{DEFAULT_SESSION_TTL, SESSION_ENV_VAR, Session};
+use std::time::Duration;
 use zeroize::Zeroizing;
 
 use super::load_vaults;
 
+// max for --ttl, 24h
+const MAX_TTL_MINUTES: u64 = 1440;
+
 #[derive(Debug, Args)]
-#[group(required = true, multiple = false)]
+#[command(group(ArgGroup::new("vault").required(true).multiple(false).args(["id", "name"])))]
 pub struct UnlockArgs {
     /// Id of the vault
     #[arg(long)]
@@ -16,6 +20,10 @@ pub struct UnlockArgs {
     /// Name of the vault
     #[arg(long)]
     pub name: Option<String>,
+
+    /// how long the session lasts in minutes
+    #[arg(long, value_parser = clap::value_parser!(u64).range(1..=MAX_TTL_MINUTES))]
+    pub ttl: Option<u64>,
 }
 
 impl UnlockArgs {
@@ -47,7 +55,12 @@ impl UnlockArgs {
             .unlock_with_key(&vault_key)
             .context("Failed to unlock vault, wrong password?")?;
 
-        let session_key = Session::create(vault.get_id(), &vault_key, DEFAULT_SESSION_TTL)?;
+        // no --ttl means the normal 30 min
+        let ttl = match self.ttl {
+            Some(minutes) => Duration::from_secs(minutes * 60),
+            None => DEFAULT_SESSION_TTL,
+        };
+        let session_key = Session::create(vault.get_id(), &vault_key, ttl)?;
 
         eprintln!(
             "{}",
