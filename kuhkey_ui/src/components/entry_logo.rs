@@ -85,7 +85,7 @@ pub fn EntryLogo(url: String, name: String) -> Element {
 
 #[cfg(test)]
 mod tests {
-    use super::base_domain;
+    use super::{base_domain, first_letter};
 
     #[test]
     fn plain_domain_stays_same() {
@@ -132,5 +132,34 @@ mod tests {
     fn empty_url_gives_empty_string() {
         assert_eq!(base_domain(""), "");
         assert_eq!(base_domain("   "), "");
+    }
+
+    #[test]
+    fn first_letter_gets_uppercase() {
+        assert_eq!(first_letter("github"), "G");
+        assert_eq!(first_letter("Netflix"), "N");
+    }
+
+    #[test]
+    fn spaces_in_front_get_cut() {
+        assert_eq!(first_letter("  netflix"), "N");
+    }
+
+    // &name[..1] would crash here, ü is 2 bytes
+    #[test]
+    fn umlaut_and_emoji_work() {
+        assert_eq!(first_letter("über"), "Ü");
+        assert_eq!(first_letter("🐮 cow"), "🐮");
+    }
+
+    #[test]
+    fn number_stays_number() {
+        assert_eq!(first_letter("1password"), "1");
+    }
+
+    #[test]
+    fn empty_name_gives_empty_string() {
+        assert_eq!(first_letter(""), "");
+        assert_eq!(first_letter("   "), "");
     }
 }
