@@ -122,22 +122,24 @@ mod tests {
     }
 
     #[test]
-    fn cli_vault_unlock_requires_id_or_name_exclusively() {
+    fn cli_vault_unlock_requires_single_vault() {
         assert!(Cli::try_parse_from(["kuhkey", "vault", "unlock"]).is_err());
-        assert!(
-            Cli::try_parse_from([
-                "kuhkey", "vault", "unlock", "--id", "123", "--name", "personal"
-            ])
-            .is_err()
-        );
-        assert!(Cli::try_parse_from(["kuhkey", "vault", "unlock", "--id", "123"]).is_ok());
-        assert!(Cli::try_parse_from(["kuhkey", "vault", "unlock", "--name", "personal"]).is_ok());
+        assert!(Cli::try_parse_from(["kuhkey", "vault", "unlock", "personal", "work"]).is_err());
+
+        let cli = Cli::try_parse_from(["kuhkey", "vault", "unlock", "personal"]).unwrap();
+        let Commands::Vault(VaultArgs {
+            command: VaultCommands::Unlock(args),
+        }) = cli.command
+        else {
+            panic!("expected vault unlock subcommand");
+        };
+        assert_eq!(args.vault, "personal");
     }
 
     #[test]
     fn cli_vault_unlock_ttl_default_and_value() {
         // no --ttl, run() uses the 30 min default
-        let cli = Cli::try_parse_from(["kuhkey", "vault", "unlock", "--name", "personal"]).unwrap();
+        let cli = Cli::try_parse_from(["kuhkey", "vault", "unlock", "personal"]).unwrap();
         let Commands::Vault(VaultArgs {
             command: VaultCommands::Unlock(args),
         }) = cli.command
@@ -146,11 +148,9 @@ mod tests {
         };
         assert_eq!(args.ttl, None);
 
-        // --ttl together with --name
-        let cli = Cli::try_parse_from([
-            "kuhkey", "vault", "unlock", "--name", "personal", "--ttl", "120",
-        ])
-        .unwrap();
+        // --ttl together with the vault
+        let cli =
+            Cli::try_parse_from(["kuhkey", "vault", "unlock", "personal", "--ttl", "120"]).unwrap();
         let Commands::Vault(VaultArgs {
             command: VaultCommands::Unlock(args),
         }) = cli.command
@@ -158,14 +158,12 @@ mod tests {
             panic!("expected vault unlock subcommand");
         };
         assert_eq!(args.ttl, Some(120));
-        assert_eq!(args.name, Some(String::from("personal")));
+        assert_eq!(args.vault, "personal");
     }
 
-    // true if "vault unlock --name personal --ttl <ttl>" parses
+    // true if "vault unlock personal --ttl <ttl>" parses
     fn unlock_ttl_parses(ttl: &str) -> bool {
-        let result = Cli::try_parse_from([
-            "kuhkey", "vault", "unlock", "--name", "personal", "--ttl", ttl,
-        ]);
+        let result = Cli::try_parse_from(["kuhkey", "vault", "unlock", "personal", "--ttl", ttl]);
         result.is_ok()
     }
 
@@ -184,11 +182,10 @@ mod tests {
     }
 
     #[test]
-    fn cli_vault_unlock_ttl_needs_id_or_name() {
-        // --ttl works with --id too
+    fn cli_vault_unlock_ttl_needs_vault() {
+        // --ttl works before the vault too
         assert!(
-            Cli::try_parse_from(["kuhkey", "vault", "unlock", "--id", "123", "--ttl", "90"])
-                .is_ok()
+            Cli::try_parse_from(["kuhkey", "vault", "unlock", "--ttl", "90", "personal"]).is_ok()
         );
 
         // --ttl alone is not enough

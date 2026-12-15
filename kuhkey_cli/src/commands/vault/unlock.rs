@@ -1,8 +1,12 @@
 use anyhow::{Context, Result, bail};
-use clap::{ArgGroup, Args};
+use clap::Args;
 use colored::Colorize;
-use kuhkey_core::session::{DEFAULT_SESSION_TTL, SESSION_ENV_VAR, Session};
+use kuhkey_core::{
+    VaultLocked,
+    session::{DEFAULT_SESSION_TTL, SESSION_ENV_VAR, Session},
+};
 use std::time::Duration;
+use uuid::Uuid;
 use zeroize::Zeroizing;
 
 use super::load_vaults;
@@ -11,15 +15,9 @@ use super::load_vaults;
 const MAX_TTL_MINUTES: u64 = 1440;
 
 #[derive(Debug, Args)]
-#[command(group(ArgGroup::new("vault").required(true).multiple(false).args(["id", "name"])))]
 pub struct UnlockArgs {
-    /// Id of the vault
-    #[arg(long)]
-    pub id: Option<String>,
-
-    /// Name of the vault
-    #[arg(long)]
-    pub name: Option<String>,
+    /// Name or ID of the vault
+    pub vault: String,
 
     /// how long the session lasts in minutes
     #[arg(long, value_parser = clap::value_parser!(u64).range(1..=MAX_TTL_MINUTES))]
@@ -34,19 +32,7 @@ impl UnlockArgs {
             bail!("No vaults found. Create one with `vault create` first.");
         }
 
-        let vault = if let Some(id) = self.id {
-            vaults
-                .into_iter()
-                .find(|v| v.get_id().to_string() == id)
-                .with_context(|| format!("No vault with id {id} found"))?
-        } else if let Some(name) = self.name {
-            vaults
-                .into_iter()
-                .find(|v| v.get_name() == name)
-                .with_context(|| format!("No vault with name {name} found"))?
-        } else {
-            unreachable!("clap enforces --id or --name")
-        };
+        let vault = find_vault(&vaults, self.vault)?;
 
         eprintln!("Master password for {}:", vault.get_name());
         let password = Zeroizing::new(rpassword::read_password()?);
@@ -70,5 +56,171 @@ impl UnlockArgs {
         println!("export {SESSION_ENV_VAR}=\"{}\"", session_key.as_str());
 
         Ok(())
+    }
+}
+
+/// Looks up a vault by name first and then UUID.
+/// Errors if more than one vault has the given name.
+fn find_vault(vaults: &[VaultLocked], query: String) -> Result<&VaultLocked> {
+    let query = query.trim();
+    let name = query.to_lowercase();
+
+    let matches: Vec<&VaultLocked> = vaults
+        .iter()
+        .filter(|v| v.get_name().trim().to_lowercase() == name)
+        .collect();
+
+    if matches.len() == 1 {
+        return Ok(matches[0]);
+    }
+
+    if matches.len() > 1 {
+        let mut message = format!(
+            "Found {} vaults named '{query}'. Use the ID instead:",
+            matches.len()
+        );
+        for vault in matches {
+            message.push_str(&format!("\n  {}  {}", vault.get_id(), vault.get_name()));
+        }
+        bail!(message);
+    }
+
+    // No vault has that name, so try it as a UUID (any format works)
+    let id = match Uuid::parse_str(query) {
+        Ok(id) => id,
+        Err(_) => bail!("No vault named '{query}' found"),
+    };
+
+    match vaults.iter().find(|vault| vault.get_id() == &id) {
+        Some(vault) => Ok(vault),
+        None => bail!("No vault with id '{query}' found"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::Parser;
+    use kuhkey_core::VaultUnlocked;
+
+    use super::*;
+
+    #[derive(Debug, Parser)]
+    struct TestCli {
+        #[command(flatten)]
+        args: UnlockArgs,
+    }
+
+    /// Builds a locked vault without running Argon2.
+    fn locked(name: &str) -> VaultLocked {
+        VaultUnlocked::new(name)
+            .unwrap()
+            .lock_with_key(&[0; 32])
+            .unwrap()
+    }
+
+    #[test]
+    fn find_vault_by_name_and_id() {
+        let vaults = [locked("Personal"), locked("Work")];
+        let personal = *vaults[0].get_id();
+        let work = *vaults[1].get_id();
+
+        assert_eq!(
+            find_vault(&vaults, "Personal".into()).unwrap().get_id(),
+            &personal
+        );
+        assert_eq!(
+            find_vault(&vaults, work.to_string()).unwrap().get_id(),
+            &work
+        );
+        assert!(find_vault(&vaults, "Missing".into()).is_err());
+        assert!(find_vault(&vaults, "missing-id".into()).is_err());
+    }
+
+    #[test]
+    fn find_vault_errors_on_duplicate_names() {
+        let vaults = [locked("Personal"), locked("Personal")];
+        let first = *vaults[0].get_id();
+        let second = *vaults[1].get_id();
+
+        let err = find_vault(&vaults, "Personal".into())
+            .err()
+            .expect("duplicate names should error")
+            .to_string();
+        assert!(err.contains("Found 2 vaults named 'Personal'"), "{err}");
+        assert!(err.contains(&first.to_string()), "{err}");
+        assert!(err.contains(&second.to_string()), "{err}");
+
+        // Duplicates can still be resolved by ID
+        assert_eq!(
+            find_vault(&vaults, second.to_string()).unwrap().get_id(),
+            &second
+        );
+    }
+
+    #[test]
+    fn find_vault_ignores_case_and_whitespace() {
+        let vaults = [locked("Personal"), locked("Ärztekammer ")];
+        let personal = *vaults[0].get_id();
+        let doctor = *vaults[1].get_id();
+
+        for query in ["personal", "PERSONAL", "  Personal  "] {
+            assert_eq!(
+                find_vault(&vaults, query.into()).unwrap().get_id(),
+                &personal,
+                "{query}"
+            );
+        }
+        assert_eq!(
+            find_vault(&vaults, "ärztekammer".into()).unwrap().get_id(),
+            &doctor
+        );
+    }
+
+    #[test]
+    fn find_vault_errors_on_names_differing_only_in_case() {
+        let vaults = [locked("Personal"), locked("personal")];
+
+        assert!(find_vault(&vaults, "Personal".into()).is_err());
+    }
+
+    #[test]
+    fn find_vault_accepts_any_uuid_format() {
+        let vaults = [locked("Personal")];
+        let id = *vaults[0].get_id();
+
+        for query in [
+            id.to_string().to_uppercase(),
+            id.simple().to_string(),
+            id.braced().to_string(),
+            id.urn().to_string(),
+        ] {
+            assert_eq!(
+                find_vault(&vaults, query.clone()).unwrap().get_id(),
+                &id,
+                "{query}"
+            );
+        }
+        assert!(find_vault(&vaults, Uuid::nil().to_string()).is_err());
+    }
+
+    #[test]
+    fn find_vault_prefers_name_over_id() {
+        let target = locked("Target");
+        let id = target.get_id().to_string();
+        let vaults = [target, locked(&id)];
+        let by_name = *vaults[1].get_id();
+
+        assert_eq!(find_vault(&vaults, id).unwrap().get_id(), &by_name);
+    }
+
+    #[test]
+    fn cli_requires_single_vault() {
+        let parsed = TestCli::try_parse_from(["unlock", "Personal"]).unwrap();
+        assert_eq!(parsed.args.vault, "Personal");
+
+        assert!(TestCli::try_parse_from(["unlock"]).is_err());
+        assert!(TestCli::try_parse_from(["unlock", "Personal", "Work"]).is_err());
+        assert!(TestCli::try_parse_from(["unlock", "--id", "123"]).is_err());
+        assert!(TestCli::try_parse_from(["unlock", "--name", "Personal"]).is_err());
     }
 }
