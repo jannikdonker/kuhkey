@@ -1,4 +1,4 @@
-use crate::shared::{Select, SelectOption};
+use crate::shared::{SelectOption, VaultSelect};
 use dioxus::prelude::*;
 
 // label above a field
@@ -15,7 +15,7 @@ pub fn Login(on_login: EventHandler<()>, on_create: EventHandler<()>) -> Element
     let mut show_password = use_signal(|| false);
 
     // TODO: real vaults from kuhkey_core (VaultHeader::get_name / get_id)
-    let mut vaults = vec![
+    let vaults = vec![
         SelectOption {
             label: "personal".to_string(),
             value: "3f6c2a8e-1b4d-4c9a-9e2f-7d5b8a1c0e42".to_string(),
@@ -23,10 +23,6 @@ pub fn Login(on_login: EventHandler<()>, on_create: EventHandler<()>) -> Element
         SelectOption {
             label: "work".to_string(),
             value: "a91d7e40-5c2b-4f8e-b3a6-2e9c4d7f1b05".to_string(),
-        },
-        SelectOption {
-            label: "+ Create new vault".to_string(),
-            value: "new".to_string(),
         },
     ];
 
@@ -49,7 +45,8 @@ pub fn Login(on_login: EventHandler<()>, on_create: EventHandler<()>) -> Element
 
             //card
             form {
-                class: "flex w-[300px] flex-col items-start gap-3.5 bg-brand-white text-brand-ink shadow-card p-6 rounded-[20px]",
+                // light-only: the card is still white in dark mode, so the dropdown stays light too
+                class: "light-only flex w-[300px] flex-col items-start gap-3.5 bg-brand-white text-brand-ink shadow-card p-6 rounded-[20px]",
                 onsubmit: move |evt| {
                     evt.prevent_default();
                     //TODO: kuhkey_core
@@ -65,17 +62,17 @@ pub fn Login(on_login: EventHandler<()>, on_create: EventHandler<()>) -> Element
                 //vault
                 div { class: "flex w-full flex-col gap-1.5",
                     FieldLable { text: "Vault" }
-                    Select {
+                    VaultSelect {
                         value: "{vault}",
-                        options: vaults.clone(),
+                        vaults: vaults.clone(),
                         placeholder: "Select vault",
-                        onchange: move |e: FormEvent| {
-                            if e.value() == "new" {
-                                on_create.call(());
-                            } else {
-                                vault.set(e.value());
-                            }                    }
-                } }
+                        onchange: move |id: String| vault.set(id),
+                        on_create: move |_| on_create.call(()),
+                        on_open_file: move |_| {
+                            //TODO: kuhkey_core, pick a vault file and open it
+                        },
+                    }
+                }
 
                 //password
                 div { class: "flex w-full flex-col gap-1.5",
