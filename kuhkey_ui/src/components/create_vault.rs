@@ -1,18 +1,6 @@
 use crate::shared::{BackIcon, CheckIcon, FieldLable, Input, PasswordInput};
 use dioxus::prelude::*;
-
-// text next to the bar
-fn strength_text(points: i32) -> String {
-    if points == 4 {
-        "Very strong".to_string()
-    } else if points == 3 {
-        "Strong".to_string()
-    } else if points == 2 {
-        "Okay".to_string()
-    } else {
-        "Weak".to_string()
-    }
-}
+use kuhkey_core::strength::{password_strength, strength_text};
 
 // class for one piece of the bar
 fn bar_class(piece: i32, points: i32) -> String {
@@ -32,8 +20,8 @@ pub fn CreateVault(on_back: EventHandler<()>) -> Element {
     let mut confirm = use_signal(String::new);
     let mut shown = use_signal(|| 0);
 
-    // TODO: real psw strength
-    let points = 2;
+    // 0 to 4 points, the vault name counts as a weak word
+    let points = password_strength(&password(), &[&name()]);
     let text = strength_text(points);
     let text_color = if points >= 3 {
         "text-success"
@@ -104,7 +92,7 @@ pub fn CreateVault(on_back: EventHandler<()>) -> Element {
                     div { class: "flex w-full items-center gap-2.5",
                         div { class: "flex flex-1 gap-1",
                             for piece in 0..4 {
-                                div { class: bar_class(piece, points) }
+                                div { class: bar_class(piece, points as i32) }
                             }
                         }
                         span { class: "text-xs font-semibold {text_color}", "{text}" }
