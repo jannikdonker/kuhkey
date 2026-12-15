@@ -727,6 +727,61 @@ impl VaultUnlocked {
         self.entries.iter_mut().find(|e| e.get_id() == id)
     }
 
+    /// Finds an entry by name (case-insensitive, trimmed) first, then by UUID.
+    /// Errors if no entry matches or if multiple entries share the same name.
+    pub fn find_entry(&self, query: &str) -> Result<&Entry> {
+        let index = self.find_entry_index(query)?;
+        Ok(&self.entries[index])
+    }
+
+    /// Mutable version of [`Self::find_entry`].
+    pub fn find_entry_mut(&mut self, query: &str) -> Result<&mut Entry> {
+        let index = self.find_entry_index(query)?;
+        Ok(&mut self.entries[index])
+    }
+
+    fn find_entry_index(&self, query: &str) -> Result<usize> {
+        let query = query.trim();
+        let name = query.to_lowercase();
+
+        let matches: Vec<(usize, &Entry)> = self
+            .entries
+            .iter()
+            .enumerate()
+            .filter(|(_, e)| e.get_name().trim().to_lowercase() == name)
+            .collect();
+
+        if matches.len() == 1 {
+            return Ok(matches[0].0);
+        }
+
+        if matches.len() > 1 {
+            let mut message = format!(
+                "Found {} entries named '{query}'. Use the ID instead:",
+                matches.len()
+            );
+            for (_, entry) in matches {
+                message.push_str(&format!(
+                    "\n  {}  {}  {}",
+                    entry.get_id(),
+                    entry.get_name(),
+                    entry.get_username()
+                ));
+            }
+            bail!(message);
+        }
+
+        // No entry has that name, so try it as a UUID (any format works)
+        let id = Uuid::parse_str(query)
+            .ok()
+            .with_context(|| format!("No entry named '{query}' found"))?;
+
+        self.entries
+            .iter()
+            .position(|entry| entry.get_id() == &id)
+            .with_context(|| format!("No entry with id '{query}' found"))
+    }
+
     /// Add an entry to the unlocked vault.
     pub fn add_entry(&mut self, entry: Entry) {
         self.entries.push(entry);
@@ -1325,6 +1380,128 @@ mod tests {
     fn get_entry_mut_returns_none_for_unknown_id() {
         let mut v = unlocked_vault();
         assert!(v.get_entry_mut(&Uuid::new_v4()).is_none());
+    }
+
+    fn vault_with(entries: Vec<Entry>) -> VaultUnlocked {
+        let mut vault = VaultUnlocked::new("Test").unwrap();
+        for entry in entries {
+            vault.add_entry(entry);
+        }
+        vault
+    }
+
+    #[test]
+    fn find_entry_by_name_and_id() {
+        let a = Entry::new("GitHub", "pw1", "octocat", "github.com", "");
+        let b = Entry::new("GitLab", "pw2", "tanuki", "gitlab.com", "");
+        let a_id = *a.get_id();
+        let b_id = *b.get_id();
+        let vault = vault_with(vec![a, b]);
+
+        assert_eq!(vault.find_entry("GitHub").unwrap().get_id(), &a_id);
+        assert_eq!(vault.find_entry(&b_id.to_string()).unwrap().get_id(), &b_id);
+        assert!(vault.find_entry("Missing").is_err());
+        assert!(vault.find_entry("missing-id").is_err());
+    }
+
+    #[test]
+    fn find_entry_mut_updates_entry_in_place() {
+        let mut vault = vault_with(vec![
+            Entry::new("GitHub", "pw1", "octocat", "github.com", ""),
+            Entry::new("GitLab", "pw2", "tanuki", "gitlab.com", ""),
+        ]);
+
+        vault
+            .find_entry_mut("github")
+            .unwrap()
+            .set_username("hubot");
+
+        assert_eq!(vault.find_entry("GitHub").unwrap().get_username(), "hubot");
+        assert_eq!(vault.find_entry("GitLab").unwrap().get_username(), "tanuki");
+    }
+
+    #[test]
+    fn find_entry_errors_on_duplicate_names() {
+        let personal = Entry::new("GitHub", "pw1", "octocat", "github.com", "");
+        let work = Entry::new("GitHub", "pw2", "", "github.com", "");
+        let personal_id = *personal.get_id();
+        let work_id = *work.get_id();
+        let vault = vault_with(vec![personal, work]);
+
+        let err = vault
+            .find_entry("GitHub")
+            .err()
+            .expect("duplicate names should error")
+            .to_string();
+        assert!(err.contains("Found 2 entries named 'GitHub'"), "{err}");
+        assert!(err.contains(&personal_id.to_string()), "{err}");
+        assert!(err.contains("octocat"), "{err}");
+        assert!(err.contains(&work_id.to_string()), "{err}");
+
+        // Duplicates can still be resolved by ID
+        assert_eq!(
+            vault.find_entry(&work_id.to_string()).unwrap().get_id(),
+            &work_id
+        );
+    }
+
+    #[test]
+    fn find_entry_ignores_case_and_whitespace() {
+        let github = Entry::new("GitHub", "pw1", "", "", "");
+        let doctor = Entry::new("Ärztekammer ", "pw2", "", "", "");
+        let github_id = *github.get_id();
+        let doctor_id = *doctor.get_id();
+        let vault = vault_with(vec![github, doctor]);
+
+        for query in ["github", "GITHUB", "  GitHub  "] {
+            assert_eq!(
+                vault.find_entry(query).unwrap().get_id(),
+                &github_id,
+                "{query}"
+            );
+        }
+        assert_eq!(
+            vault.find_entry("ärztekammer").unwrap().get_id(),
+            &doctor_id
+        );
+    }
+
+    #[test]
+    fn find_entry_errors_on_names_differing_only_in_case() {
+        let vault = vault_with(vec![
+            Entry::new("GitHub", "pw1", "", "", ""),
+            Entry::new("github", "pw2", "", "", ""),
+        ]);
+
+        assert!(vault.find_entry("GitHub").is_err());
+    }
+
+    #[test]
+    fn find_entry_accepts_any_uuid_format() {
+        let a = Entry::new("GitHub", "pw1", "octocat", "github.com", "");
+        let id = *a.get_id();
+        let vault = vault_with(vec![a]);
+
+        for query in [
+            id.to_string().to_uppercase(),
+            id.simple().to_string(),
+            id.braced().to_string(),
+            id.urn().to_string(),
+        ] {
+            assert_eq!(vault.find_entry(&query).unwrap().get_id(), &id, "{query}");
+        }
+        assert!(vault.find_entry(&Uuid::nil().to_string()).is_err());
+    }
+
+    #[test]
+    fn find_entry_prefers_name_over_id() {
+        let by_id = Entry::new("Target", "pw1", "", "", "");
+        let id = by_id.get_id().to_string();
+        let by_name = Entry::new(&id, "pw2", "", "", "");
+        let by_name_id = *by_name.get_id();
+        let vault = vault_with(vec![by_id, by_name]);
+
+        assert_eq!(vault.find_entry(&id).unwrap().get_id(), &by_name_id);
     }
 
     #[test]
