@@ -49,6 +49,7 @@ export const test = base.extend<{ app: Page }>({
     }
     if (!(await cdpIsUp())) {
       const why = exited ? "app closed right away" : "no debug port after 60s";
+      proc.kill();
       throw new Error(`${why}, app.log:\n${fs.readFileSync(logFile, "utf8")}`);
     }
 

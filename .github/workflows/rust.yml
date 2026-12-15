@@ -131,6 +131,14 @@ jobs:
         working-directory: kuhkey_desktop
         run: dx build --platform desktop
 
+      # debug: is the webview2 runtime on the runner?
+      - name: WebView2 version
+        shell: pwsh
+        run: |
+          Get-ItemProperty "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" -ErrorAction SilentlyContinue | Select-Object pv
+          Get-ItemProperty "HKCU:\Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" -ErrorAction SilentlyContinue | Select-Object pv
+          exit 0
+
       # ffmpeg is for the videos
       - name: Run e2e
         working-directory: e2e
