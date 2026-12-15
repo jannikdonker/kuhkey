@@ -34,18 +34,37 @@ fn base_domain(url: &str) -> String {
     }
 }
 
+fn first_letter(name: &str) -> String {
+    let name = name.trim();
+
+    match name.chars().next() {
+        Some(c) => c.to_uppercase().to_string(),
+        None => String::new(),
+    }
+}
+
 #[component]
-pub fn EntryLogo(url: String) -> Element {
+pub fn EntryLogo(url: String, name: String) -> Element {
     // domain whose icon didnt load
     let mut failed = use_signal(|| String::new());
 
     let domain = base_domain(&url);
 
-    // no domain or icon broke -> kuhkey logo
-    // TODO: show first letter of the entry name instead #182
+    // no domain or icon broke -> first letter
+    // TODO: settings toggle between logo or first letter
     if domain.is_empty() || failed() == domain {
+        let letter = first_letter(&name);
+
+        // also no name we take the kuhkey logo
+        if letter.is_empty() {
+            return rsx! {
+                img { class: "w-20 h-20", src: LOGO, alt: "" }
+            };
+        }
         return rsx! {
-            img { class: "w-20 h-20", src: LOGO, alt: "" }
+            div { class: "w-20 h-20 border-2 border-neutral-500 rounded-xl flex items-center justify-center bg-brand-udder-pink text-brand-ink text-4xl font-bold",
+                "{letter}"
+            }
         };
     }
 
@@ -66,7 +85,7 @@ pub fn EntryLogo(url: String) -> Element {
 
 #[cfg(test)]
 mod tests {
-    use super::base_domain;
+    use super::{base_domain, first_letter};
 
     #[test]
     fn plain_domain_stays_same() {
@@ -113,5 +132,34 @@ mod tests {
     fn empty_url_gives_empty_string() {
         assert_eq!(base_domain(""), "");
         assert_eq!(base_domain("   "), "");
+    }
+
+    #[test]
+    fn first_letter_gets_uppercase() {
+        assert_eq!(first_letter("github"), "G");
+        assert_eq!(first_letter("Netflix"), "N");
+    }
+
+    #[test]
+    fn spaces_in_front_get_cut() {
+        assert_eq!(first_letter("  netflix"), "N");
+    }
+
+    // &name[..1] would crash here, ü is 2 bytes
+    #[test]
+    fn umlaut_and_emoji_work() {
+        assert_eq!(first_letter("über"), "Ü");
+        assert_eq!(first_letter("🐮 cow"), "🐮");
+    }
+
+    #[test]
+    fn number_stays_number() {
+        assert_eq!(first_letter("1password"), "1");
+    }
+
+    #[test]
+    fn empty_name_gives_empty_string() {
+        assert_eq!(first_letter(""), "");
+        assert_eq!(first_letter("   "), "");
     }
 }
