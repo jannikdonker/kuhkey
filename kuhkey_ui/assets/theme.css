@@ -27,7 +27,6 @@
   --color-muted: #525252; /* text-muted: labels, subtitles */
 
   --shadow-card: 8px 8px 16px 0 rgba(0, 0, 0, 0.45);
-  --shadow-glow: 4px 4px 20px 5px rgba(255, 255, 255, 0.25); /* dark:shadow-glow: card shadow in dark mode */
   --radius-box: 8px;
 }
 
@@ -51,10 +50,10 @@
       --color-fg: #fff;
       --color-line: #fff;
 
-      --color-card: #161616;
+      --color-card: #1f1f1f;
       --color-card-fg: #fff;
       --color-card-line: #3a3a3a;
-      --color-surface: #262626;
+      --color-surface: #2a2a2a;
       --color-muted: #a3a3a3;
       --color-error: #f27272;
       --color-success: #5cc98f;
