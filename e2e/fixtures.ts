@@ -21,7 +21,20 @@ async function cdpIsUp(): Promise<boolean> {
   }
 }
 
-export const test = base.extend<{ app: Page }>({
+// video makes tests ~10x slower, so only on CI or with VIDEO=1
+const recordVideo = !!process.env.CI || !!process.env.VIDEO;
+
+// a named part of a test: shows up in the report and as a caption in the video
+type Step = (title: string, body: () => Promise<void>) => Promise<void>;
+
+// big readable text in a dark bar at the bottom of the video
+function captionHtml(text: string): string {
+  return `<div style="position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 18px;
+    background: rgba(0, 0, 0, 0.78); color: white; font: 600 22px system-ui, sans-serif;
+    text-align: center;">${text}</div>`;
+}
+
+export const test = base.extend<{ app: Page; step: Step }>({
   app: async ({}, use, testInfo) => {
     if (await cdpIsUp()) {
       throw new Error(`something already uses port ${PORT}, close the other kuhkey first`);
@@ -59,15 +72,28 @@ export const test = base.extend<{ app: Page }>({
     const context = browser.contexts()[0];
     const page = context.pages()[0] ?? (await context.waitForEvent("page"));
 
-    // video makes tests ~10x slower, so only on CI or with VIDEO=1
-    const recordVideo = !!process.env.CI || !!process.env.VIDEO;
     const video = testInfo.outputPath("video.webm");
 
     // has to start before the trace, else it gets the smaller trace frames
     if (recordVideo) {
-      // same size as the window, else there is a gray bar
-      const width = await page.evaluate(() => window.innerWidth);
-      const height = await page.evaluate(() => window.innerHeight);
+      // video has to be the same size as the window, else there is a gray box.
+      // on ci the window still changes size right after start,
+      // so wait till the size stayed the same 3 times in a row
+      let width = 0;
+      let height = 0;
+      let same = 0;
+      while (same < 3) {
+        await page.waitForTimeout(200);
+        const w = await page.evaluate(() => window.innerWidth);
+        const h = await page.evaluate(() => window.innerHeight);
+        if (w === width && h === height) {
+          same++;
+        } else {
+          width = w;
+          height = h;
+          same = 0;
+        }
+      }
       await page.screencast.start({ path: video, size: { width, height } });
     }
 
@@ -75,8 +101,15 @@ export const test = base.extend<{ app: Page }>({
     await context.tracing.start({ screenshots: true, snapshots: true });
 
     if (recordVideo) {
-      // pointer + step name on every click / fill
-      await page.screencast.showActions({ position: "top", style: { title: "font-size: 13px" } });
+      // pointer + pink box around what gets clicked / filled.
+      // no action text, the step captions explain whats happening
+      await page.screencast.showActions({
+        style: {
+          point: "width: 14px; height: 14px; border-radius: 50%; background: rgba(232, 93, 155, 0.8)",
+          highlight: "outline: 3px solid #e85d9b; border-radius: 8px; background: rgba(232, 93, 155, 0.12)",
+          title: "display: none",
+        },
+      });
       await page.screencast.showChapter(testInfo.title, { duration: 1500 });
     }
 
@@ -126,6 +159,23 @@ export const test = base.extend<{ app: Page }>({
 
     // wait till the old webview is gone, else the next test talks to it
     await expect.poll(cdpIsUp, { timeout: 20_000 }).toBe(false);
+  },
+
+  step: async ({ app }, use) => {
+    await use(async (title, body) => {
+      await base.step(title, async () => {
+        if (!recordVideo) {
+          await body();
+          return;
+        }
+        const caption = await app.screencast.showOverlay(captionHtml(title));
+        // a moment to read it before things happen
+        await app.waitForTimeout(700);
+        await body();
+        // when body fails the caption stays, so the video shows which step broke
+        await caption.dispose();
+      });
+    });
   },
 });
 
