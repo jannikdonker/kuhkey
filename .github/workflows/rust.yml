@@ -131,13 +131,37 @@ jobs:
         working-directory: kuhkey_desktop
         run: dx build --platform desktop
 
-      # debug: is the webview2 runtime on the runner?
-      - name: WebView2 version
+      # debug: start the app by hand and look what happens
+      - name: Debug app start
         shell: pwsh
         run: |
-          Get-ItemProperty "HKLM:\SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" -ErrorAction SilentlyContinue | Select-Object pv
-          Get-ItemProperty "HKCU:\Software\Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}" -ErrorAction SilentlyContinue | Select-Object pv
+          $dir = "target\dx\kuhkey_desktop\debug\windows\app"
+          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9222"
+          $app = Start-Process -FilePath "$dir\kuhkey_desktop.exe" -WorkingDirectory $dir -PassThru
+          Start-Sleep 20
+          "app alive: $(-not $app.HasExited)"
+          "our session: $([System.Diagnostics.Process]::GetCurrentProcess().SessionId)"
+          "interactive: $([Environment]::UserInteractive)"
+          Get-Process kuhkey_desktop -ErrorAction SilentlyContinue | Select-Object Id, SessionId, MainWindowTitle | Format-List
+          "webview2 processes:"
+          Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | ForEach-Object { $_.CommandLine.Substring(0, [Math]::Min(250, $_.CommandLine.Length)) }
+          "port 9222:"
+          netstat -ano | Select-String ":9222"
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          "screen: $($b.Width)x$($b.Height)"
+          $img = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($img).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          $img.Save("$PWD\runner-screen.png")
+          Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
+          Start-Sleep 3
           exit 0
+
+      - name: Upload debug screen
+        uses: actions/upload-artifact@v4
+        with:
+          name: debug-screen
+          path: runner-screen.png
 
       # ffmpeg is for the videos
       - name: Run e2e
