@@ -11,7 +11,7 @@ pub fn PasswordInput(
     #[props(default, into)] placeholder: String,
 ) -> Element {
     rsx! {
-        div { class: "flex h-10 w-full items-center gap-2 border border-neutral-500 bg-neutral-100 px-3 rounded-xl focus-within:border-brand-udder-pink-hover",
+        div { class: "flex h-10 w-full items-center gap-2 border border-neutral-500 bg-surface px-3 rounded-xl focus-within:border-brand-udder-pink-hover",
             input {
                 class: "flex-1 min-w-0 bg-transparent outline-none text-sm",
                 r#type: if show { "text" } else { "password" },
