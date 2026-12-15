@@ -1,5 +1,6 @@
 import { test as base, expect, chromium, type Page } from "@playwright/test";
 import { spawn } from "node:child_process";
+import fs from "node:fs";
 import path from "node:path";
 
 // app built with dx, so css + images are there
@@ -26,15 +27,30 @@ export const test = base.extend<{ app: Page }>({
       throw new Error(`something already uses port ${PORT}, close the other kuhkey first`);
     }
 
+    // app output goes into a file, so we see why it broke
+    const logFile = testInfo.outputPath("app.log");
+    const log = fs.openSync(logFile, "w");
+
     // fresh app for every test so nothing carries over
     const proc = spawn(APP, [], {
       cwd: path.dirname(APP),
-      // we dont read its logs, a full pipe could freeze the app
-      stdio: "ignore",
+      stdio: ["ignore", log, log],
       env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` },
     });
 
-    await expect.poll(cdpIsUp, { timeout: 20_000 }).toBe(true);
+    let exited = false;
+    proc.on("exit", () => (exited = true));
+
+    // wait till the webview opened the debug port, or the app died
+    // first start on a fresh ci machine can be slow
+    const start = Date.now();
+    while (!exited && Date.now() - start < 60_000 && !(await cdpIsUp())) {
+      await new Promise((done) => setTimeout(done, 250));
+    }
+    if (!(await cdpIsUp())) {
+      const why = exited ? "app closed right away" : "no debug port after 60s";
+      throw new Error(`${why}, app.log:\n${fs.readFileSync(logFile, "utf8")}`);
+    }
 
     // SLOWMO=500 waits 500ms after every click / fill so you can watch
     const browser = await chromium.connectOverCDP(CDP, { slowMo: Number(process.env.SLOWMO ?? 0) });
