@@ -1,0 +1,114 @@
+import { test as base, expect, chromium, type Page } from "@playwright/test";
+import { spawn } from "node:child_process";
+import path from "node:path";
+
+// app built with dx, so css + images are there
+const APP =
+  process.env.KUHKEY_APP ??
+  path.join(__dirname, "..", "target", "dx", "kuhkey_desktop", "debug", "windows", "app", "kuhkey_desktop.exe");
+
+const PORT = 9222;
+const CDP = `http://127.0.0.1:${PORT}`;
+
+// is a webview listening on the debug port?
+async function cdpIsUp(): Promise<boolean> {
+  try {
+    const res = await fetch(`${CDP}/json/version`);
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export const test = base.extend<{ app: Page }>({
+  app: async ({}, use, testInfo) => {
+    if (await cdpIsUp()) {
+      throw new Error(`something already uses port ${PORT}, close the other kuhkey first`);
+    }
+
+    // fresh app for every test so nothing carries over
+    const proc = spawn(APP, [], {
+      cwd: path.dirname(APP),
+      // we dont read its logs, a full pipe could freeze the app
+      stdio: "ignore",
+      env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` },
+    });
+
+    await expect.poll(cdpIsUp, { timeout: 20_000 }).toBe(true);
+
+    // SLOWMO=500 waits 500ms after every click / fill so you can watch
+    const browser = await chromium.connectOverCDP(CDP, { slowMo: Number(process.env.SLOWMO ?? 0) });
+    const context = browser.contexts()[0];
+    const page = context.pages()[0] ?? (await context.waitForEvent("page"));
+
+    // video makes tests ~10x slower, so only on CI or with VIDEO=1
+    const recordVideo = !!process.env.CI || !!process.env.VIDEO;
+    const video = testInfo.outputPath("video.webm");
+
+    // has to start before the trace, else it gets the smaller trace frames
+    if (recordVideo) {
+      // same size as the window, else there is a gray bar
+      const width = await page.evaluate(() => window.innerWidth);
+      const height = await page.evaluate(() => window.innerHeight);
+      await page.screencast.start({ path: video, size: { width, height } });
+    }
+
+    // record every step (screenshots + dom), only kept when the test fails
+    await context.tracing.start({ screenshots: true, snapshots: true });
+
+    if (recordVideo) {
+      // pointer + step name on every click / fill
+      await page.screencast.showActions({ position: "top", style: { title: "font-size: 13px" } });
+      await page.screencast.showChapter(testInfo.title, { duration: 1500 });
+    }
+
+    await use(page);
+
+    const failed = testInfo.status !== testInfo.expectedStatus;
+
+    if (recordVideo) {
+      // end card, so you see right away if it worked
+      if (failed) {
+        // first line of the error, without the terminal colors
+        const msg = (testInfo.error?.message ?? "").split("\n")[0].replace(/\x1b\[[0-9;]*m/g, "");
+        await page.screencast.showChapter("❌ failed", { description: msg, duration: 3000 });
+      } else {
+        await page.screencast.showChapter("✅ passed", { duration: 1500 });
+      }
+      // a bit of the last screen without the card on top
+      await page.waitForTimeout(1500);
+      await page.screencast.stop();
+      await testInfo.attach("video", { path: video, contentType: "video/webm" });
+    }
+
+    if (failed) {
+      // how the app looked when it failed
+      const shot = testInfo.outputPath("fail.png");
+      await page.screenshot({ path: shot });
+      await testInfo.attach("screenshot", { path: shot, contentType: "image/png" });
+
+      const trace = testInfo.outputPath("trace.zip");
+      await context.tracing.stop({ path: trace });
+      await testInfo.attach("trace", { path: trace, contentType: "application/zip" });
+    } else {
+      await context.tracing.stop();
+    }
+
+    // only disconnects, the app keeps running
+    await browser.close();
+
+    // KEEP_OPEN=1 leaves the app open after a fail so you can look around
+    if (failed && process.env.KEEP_OPEN) {
+      console.log("test failed, app stays open. close the kuhkey window to go on");
+      testInfo.setTimeout(0); // wait as long as you want
+      await new Promise((done) => proc.on("exit", done));
+    }
+
+    proc.kill();
+
+    // wait till the old webview is gone, else the next test talks to it
+    await expect.poll(cdpIsUp, { timeout: 20_000 }).toBe(false);
+  },
+});
+
+export { expect };

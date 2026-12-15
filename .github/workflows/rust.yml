@@ -99,6 +99,82 @@ jobs:
       - name: Run tests
         run: cargo test --workspace --verbose
 
+  e2e:
+    name: E2E (Windows)
+    needs: lint
+    # webview2 only lets playwright in on windows
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Rust (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache
+        uses: Swatinem/rust-cache@v2
+
+      # desktop css is generated, asset!() needs the file to compile
+      - name: Generate desktop CSS (Tailwind)
+        working-directory: kuhkey_desktop
+        shell: bash
+        run: |
+          npm install --no-save --no-package-lock tailwindcss@4 @tailwindcss/cli@4
+          npx tailwindcss -i tailwind.css -o assets/tailwind.css
+
+      # has to be the same version as dioxus in Cargo.lock
+      - name: Install dx
+        uses: taiki-e/install-action@v2
+        with:
+          tool: dioxus-cli@0.7.10
+
+      - name: Build app
+        working-directory: kuhkey_desktop
+        run: dx build --platform desktop
+
+      # ffmpeg is for the videos
+      - name: Run e2e
+        working-directory: e2e
+        run: |
+          npm ci
+          npx playwright install ffmpeg
+          npx playwright test
+
+      # report with videos, screenshots + traces, also when tests failed
+      - name: Upload report
+        uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: e2e-report
+          path: e2e/playwright-report
+
+  e2e-report:
+    name: Publish e2e report
+    needs: e2e
+    # only after a merge on main, and also when e2e failed (thats when you need it)
+    if: ${{ !cancelled() && needs.e2e.result != 'skipped' && github.event_name == 'push' }}
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: e2e-report
+          path: report
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: report
+
+      - id: deploy
+        uses: actions/deploy-pages@v4
+
+      - name: Link in the run summary
+        run: echo "### 🎭 E2E report → ${{ steps.deploy.outputs.page_url }}" >> "$GITHUB_STEP_SUMMARY"
+
   audit:
     name: Security audit
     runs-on: ubuntu-latest
