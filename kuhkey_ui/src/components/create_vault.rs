@@ -21,7 +21,7 @@ pub fn CreateVault(on_back: EventHandler<()>) -> Element {
     let mut shown = use_signal(|| 0);
 
     // 0 to 4 points, the vault name counts as a weak word
-    let points = password_strength(&password(), &[&name()]);
+    let points = use_memo(move || password_strength(&password.read(), &[&name.read()]))();
     let text = strength_text(points);
     let text_color = if points >= 3 {
         "text-success"
@@ -66,7 +66,6 @@ pub fn CreateVault(on_back: EventHandler<()>) -> Element {
                 div { class: "flex w-full flex-col gap-1.5",
                     FieldLable { text: "Vault name" }
                     Input {
-                        value: "{name}",
                         placeholder: "e.g. Work",
                         oninput: move |e: FormEvent| name.set(e.value()),
                     }
@@ -76,7 +75,6 @@ pub fn CreateVault(on_back: EventHandler<()>) -> Element {
                 div { class: "flex w-full flex-col gap-1.5",
                     FieldLable { text: "Master password" }
                     PasswordInput {
-                        value: "{password}",
                         placeholder: "Enter master password",
                         oninput: move |e: FormEvent| password.set(e.value()),
                         show: shown() == 1,
@@ -103,7 +101,6 @@ pub fn CreateVault(on_back: EventHandler<()>) -> Element {
                 div { class: "flex w-full flex-col gap-1.5",
                     FieldLable { text: "Confirm password" }
                     PasswordInput {
-                        value: "{confirm}",
                         placeholder: "Repeat master password",
                         oninput: move |e: FormEvent| confirm.set(e.value()),
                         show: shown() == 2,
