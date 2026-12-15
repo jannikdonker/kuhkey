@@ -143,10 +143,18 @@ jobs:
           "our session: $([System.Diagnostics.Process]::GetCurrentProcess().SessionId)"
           "interactive: $([Environment]::UserInteractive)"
           Get-Process kuhkey_desktop -ErrorAction SilentlyContinue | Select-Object Id, SessionId, MainWindowTitle | Format-List
-          "webview2 processes:"
-          Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | ForEach-Object { $_.CommandLine.Substring(0, [Math]::Min(250, $_.CommandLine.Length)) }
+          "browser process:"
+          Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -notmatch '--type=' } | ForEach-Object { $_.CommandLine }
           "port 9222:"
           netstat -ano | Select-String ":9222"
+          "machine env: $([Environment]::GetEnvironmentVariable('WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS', 'Machine'))"
+          "user env: $([Environment]::GetEnvironmentVariable('WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS', 'User'))"
+          "policies:"
+          reg query "HKLM\SOFTWARE\Policies\Microsoft\Edge" /s
+          reg query "HKCU\SOFTWARE\Policies\Microsoft\Edge" /s
+          reg query "HKLM\SOFTWARE\WOW6432Node\Policies\Microsoft\Edge" /s
+          "devtools port file:"
+          Get-ChildItem "$env:LOCALAPPDATA\kuhkey_desktop\EBWebView" -Filter DevToolsActivePort -ErrorAction SilentlyContinue | Get-Content
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
           $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
           "screen: $($b.Width)x$($b.Height)"
