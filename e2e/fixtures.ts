@@ -72,13 +72,16 @@ export const test = base.extend<{ app: Page; step: Step }>({
     const context = browser.contexts()[0];
     const page = context.pages()[0] ?? (await context.waitForEvent("page"));
 
+    // on ci we connect so early that the webview still shows an empty start page,
+    // so wait till dioxus rendered the app into #main
+    await page.locator("#main > *").first().waitFor({ timeout: 30_000 });
+
     const video = testInfo.outputPath("video.webm");
 
     // has to start before the trace, else it gets the smaller trace frames
     if (recordVideo) {
       // video has to be the same size as the window, else there is a gray box.
-      // on ci the window still changes size right after start,
-      // so wait till the size stayed the same 3 times in a row
+      // wait till the size stayed the same 3 times in a row, to be safe
       let width = 0;
       let height = 0;
       let same = 0;
