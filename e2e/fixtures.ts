@@ -35,7 +35,8 @@ export const test = base.extend<{ app: Page }>({
     const proc = spawn(APP, [], {
       cwd: path.dirname(APP),
       stdio: ["ignore", log, log],
-      env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${PORT}` },
+      // debug builds open the webview debug port with this
+      env: { ...process.env, KUHKEY_DEBUG_PORT: String(PORT) },
     });
 
     let exited = false;

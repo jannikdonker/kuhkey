@@ -131,46 +131,6 @@ jobs:
         working-directory: kuhkey_desktop
         run: dx build --platform desktop
 
-      # debug: start the app by hand and look what happens
-      - name: Debug app start
-        shell: pwsh
-        run: |
-          $dir = "target\dx\kuhkey_desktop\debug\windows\app"
-          $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = "--remote-debugging-port=9222"
-          $app = Start-Process -FilePath "$dir\kuhkey_desktop.exe" -WorkingDirectory $dir -PassThru
-          Start-Sleep 20
-          "app alive: $(-not $app.HasExited)"
-          "our session: $([System.Diagnostics.Process]::GetCurrentProcess().SessionId)"
-          "interactive: $([Environment]::UserInteractive)"
-          Get-Process kuhkey_desktop -ErrorAction SilentlyContinue | Select-Object Id, SessionId, MainWindowTitle | Format-List
-          "browser process:"
-          Get-CimInstance Win32_Process -Filter "Name='msedgewebview2.exe'" | Where-Object { $_.CommandLine -notmatch '--type=' } | ForEach-Object { $_.CommandLine }
-          "port 9222:"
-          netstat -ano | Select-String ":9222"
-          "machine env: $([Environment]::GetEnvironmentVariable('WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS', 'Machine'))"
-          "user env: $([Environment]::GetEnvironmentVariable('WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS', 'User'))"
-          "policies:"
-          reg query "HKLM\SOFTWARE\Policies\Microsoft\Edge" /s
-          reg query "HKCU\SOFTWARE\Policies\Microsoft\Edge" /s
-          reg query "HKLM\SOFTWARE\WOW6432Node\Policies\Microsoft\Edge" /s
-          "devtools port file:"
-          Get-ChildItem "$env:LOCALAPPDATA\kuhkey_desktop\EBWebView" -Filter DevToolsActivePort -ErrorAction SilentlyContinue | Get-Content
-          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-          "screen: $($b.Width)x$($b.Height)"
-          $img = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-          [System.Drawing.Graphics]::FromImage($img).CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
-          $img.Save("$PWD\runner-screen.png")
-          Stop-Process -Id $app.Id -Force -ErrorAction SilentlyContinue
-          Start-Sleep 3
-          exit 0
-
-      - name: Upload debug screen
-        uses: actions/upload-artifact@v4
-        with:
-          name: debug-screen
-          path: runner-screen.png
-
       # ffmpeg is for the videos
       - name: Run e2e
         working-directory: e2e
