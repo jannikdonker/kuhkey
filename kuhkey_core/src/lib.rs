@@ -21,6 +21,7 @@ pub mod auth;
 pub mod clipboard;
 pub mod generator;
 pub mod session;
+pub mod strength;
 
 pub const APP_ID: &str = "de.kuhkey";
 
