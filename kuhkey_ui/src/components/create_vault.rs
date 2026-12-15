@@ -39,7 +39,7 @@ pub fn CreateVault(on_back: EventHandler<()>) -> Element {
         div { class: "min-h-screen bg-cow-spots flex flex-col items-center justify-center p-5",
             //card
             form {
-                class: "flex w-[300px] flex-col items-start gap-3.5 bg-brand-white text-brand-ink shadow-card p-6 rounded-[20px]",
+                class: "flex w-[300px] flex-col items-start gap-3.5 bg-card text-card-fg border border-card-line shadow-card dark:shadow-glow p-6 rounded-[20px]",
                 onsubmit: move |evt| {
                     evt.prevent_default();
                     if can_create {
@@ -51,14 +51,14 @@ pub fn CreateVault(on_back: EventHandler<()>) -> Element {
                 //header with back button
                 div { class: "flex w-full items-center gap-2.5",
                     button {
-                        class: "flex size-8 shrink-0 items-center justify-center rounded-[10px] hover:bg-neutral-100 cursor-pointer",
+                        class: "flex size-8 shrink-0 items-center justify-center rounded-[10px] hover:bg-surface cursor-pointer",
                         r#type: "button", // so it doesnt submit the form
                         onclick: move |_| on_back.call(()),
                         BackIcon {}
                     }
                     div { class: "flex flex-col gap-0.5",
                         h2 { class: "text-lg font-bold", "Create a new vault" }
-                        p { class: "text-xs text-neutral-600", "Name it and set a master password." }
+                        p { class: "text-xs text-muted", "Name it and set a master password." }
                     }
                 }
 

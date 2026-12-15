@@ -19,17 +19,45 @@
   --color-fg: #000; /* text-fg: text */
   --color-line: #000; /* border-line: borders */
 
+  /* cards and fields (figma ui/* tokens) */
+  --color-card: #fff; /* bg-card: card background */
+  --color-card-fg: #161616; /* text-card-fg: text on a card */
+  --color-card-line: #fff; /* border-card-line: card border */
+  --color-surface: #f4f4f4; /* bg-surface: input fields */
+  --color-muted: #525252; /* text-muted: labels, subtitles */
+
   --shadow-card: 8px 8px 16px 0 rgba(0, 0, 0, 0.45);
+  --shadow-glow: 4px 4px 20px 5px rgba(255, 255, 255, 0.25); /* dark:shadow-glow: card shadow in dark mode */
   --radius-box: 8px;
 }
 
-/* dark mode (same switch as tailwind's dark:) */
-@layer base {
+/* dark mode: follows the system setting, unless the settings button (header.rs) put data-theme="light"/"dark" on <html>
+   tailwind's dark: uses this too */
+@custom-variant dark {
+  &:where([data-theme="dark"], [data-theme="dark"] *) {
+    @slot;
+  }
   @media (prefers-color-scheme: dark) {
-    :root {
+    &:not(:where([data-theme="light"], [data-theme="light"] *)) {
+      @slot;
+    }
+  }
+}
+
+@layer base {
+  :root {
+    @variant dark {
       --color-page: var(--color-brand-dark);
       --color-fg: #fff;
       --color-line: #fff;
+
+      --color-card: #161616;
+      --color-card-fg: #fff;
+      --color-card-line: #3a3a3a;
+      --color-surface: #262626;
+      --color-muted: #a3a3a3;
+      --color-error: #f27272;
+      --color-success: #5cc98f;
     }
   }
 }
@@ -39,6 +67,14 @@
   --color-page: #fff;
   --color-fg: #000;
   --color-line: #000;
+
+  --color-card: #fff;
+  --color-card-fg: #161616;
+  --color-card-line: #fff;
+  --color-surface: #f4f4f4;
+  --color-muted: #525252;
+  --color-error: #fb2c36;
+  --color-success: #1f7a4d;
 }
 
 /*delete search button*/

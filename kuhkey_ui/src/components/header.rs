@@ -2,6 +2,19 @@ use crate::images::{LOGO, WORDMARK};
 use crate::shared::{ChevronDownIcon, GeneratorIcon, IconButton, LockIcon, SettingsIcon};
 use dioxus::prelude::*;
 
+// switches light / dark mode
+fn toggle_theme() {
+    document::eval(
+        r#"
+        const root = document.documentElement;
+        const dark = root.dataset.theme
+            ? root.dataset.theme === "dark"
+            : matchMedia("(prefers-color-scheme: dark)").matches;
+        root.dataset.theme = dark ? "light" : "dark";
+        "#,
+    );
+}
+
 // top bar when a vault is unlocked
 #[component]
 pub fn Header(vault: String, on_lock: EventHandler<()>) -> Element {
@@ -39,8 +52,8 @@ pub fn Header(vault: String, on_lock: EventHandler<()>) -> Element {
             //TODO: open the generator
             IconButton { title: "Generator", GeneratorIcon {} }
 
-            //TODO: open the settings
-            IconButton { title: "Settings", SettingsIcon {} }
+            //for now the settings button switches light / dark mode
+            IconButton { title: "Light / dark mode", onclick: move |_| toggle_theme(), SettingsIcon {} }
 
             IconButton { title: "Lock", onclick: move |_| on_lock.call(()), LockIcon {} }
         }
