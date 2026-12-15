@@ -1,10 +1,12 @@
 pub mod add;
+pub mod get;
 pub mod list;
 
 use anyhow::Result;
 use clap::{Args, Subcommand};
 
 use self::add::AddArgs;
+use self::get::GetArgs;
 use self::list::ListArgs;
 
 #[derive(Debug, Args)]
@@ -20,6 +22,9 @@ pub enum EntryCommands {
 
     /// Add a new entry to the unlocked vault
     Add(AddArgs),
+
+    /// Print information of a specific entry
+    Get(GetArgs),
 }
 
 impl EntryArgs {
@@ -27,6 +32,7 @@ impl EntryArgs {
         match self.command {
             EntryCommands::List(args) => args.run(),
             EntryCommands::Add(args) => args.run(),
+            EntryCommands::Get(args) => args.run(),
         }
     }
 }

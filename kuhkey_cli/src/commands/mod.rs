@@ -21,9 +21,9 @@ pub use vault::VaultArgs;
 
 pub const CLIPBOARD_CLEAR_TIMEOUT: Duration = Duration::from_secs(30);
 
-#[derive(Debug, Args)]
+#[derive(Debug, Default, Args)]
 pub struct CopyArg {
-    /// Copy the generated value to the clipboard instead of printing it
+    /// Copy the value to the clipboard instead of printing it
     #[arg(short, long)]
     pub copy: bool,
 }

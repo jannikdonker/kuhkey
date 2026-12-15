@@ -10,4 +10,5 @@ colored = "3.1.1"
 dirs = "7.0.0"
 kuhkey_core = { path = "../kuhkey_core" }
 rpassword = "7.5.5"
+uuid = "1.29.3"
 zeroize = "1.9.2"
