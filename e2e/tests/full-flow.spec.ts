@@ -2,7 +2,9 @@ import { test, expect } from "../fixtures";
 
 test("create vault, unlock, add entry with generated stuff", async ({ app: page, step }) => {
   await step("make a new vault", async () => {
-    await page.getByRole("combobox").selectOption("new");
+    // vault picker is a custom dropdown (#204), open it and pick "Create new vault"
+    await page.getByRole("button", { name: "Select vault" }).click();
+    await page.getByRole("button", { name: "Create new vault" }).click();
     await expect(page.getByText("Create a new vault")).toBeVisible();
 
     const createBtn = page.getByRole("button", { name: "Create vault" });
@@ -18,7 +20,8 @@ test("create vault, unlock, add entry with generated stuff", async ({ app: page,
   await step("unlock it with the master password", async () => {
     // TODO: pick "Test vault" once vaults come from kuhkey_core
     await expect(page.getByText("Welcome back")).toBeVisible();
-    await page.getByRole("combobox").selectOption({ label: "personal" });
+    await page.getByRole("button", { name: "Select vault" }).click();
+    await page.getByRole("button", { name: "personal", exact: true }).click();
     await page.getByPlaceholder("Enter master password").fill("moo-moo-123");
     await page.getByRole("button", { name: "Unlock" }).click();
     await expect(page.getByText("All entries · 15")).toBeVisible();
