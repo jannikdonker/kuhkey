@@ -1,0 +1,185 @@
+import { test as base, expect, chromium, type Page } from "@playwright/test";
+import { spawn } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+
+// app built with dx, so css + images are there
+const APP =
+  process.env.KUHKEY_APP ??
+  path.join(__dirname, "..", "target", "dx", "kuhkey_desktop", "debug", "windows", "app", "kuhkey_desktop.exe");
+
+const PORT = 9222;
+const CDP = `http://127.0.0.1:${PORT}`;
+
+// is a webview listening on the debug port?
+async function cdpIsUp(): Promise<boolean> {
+  try {
+    const res = await fetch(`${CDP}/json/version`);
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+// video makes tests ~10x slower, so only on CI or with VIDEO=1
+const recordVideo = !!process.env.CI || !!process.env.VIDEO;
+
+// a named part of a test: shows up in the report and as a caption in the video
+type Step = (title: string, body: () => Promise<void>) => Promise<void>;
+
+// big readable text in a dark bar at the bottom of the video
+function captionHtml(text: string): string {
+  return `<div style="position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 18px;
+    background: rgba(0, 0, 0, 0.78); color: white; font: 600 22px system-ui, sans-serif;
+    text-align: center;">${text}</div>`;
+}
+
+export const test = base.extend<{ app: Page; step: Step }>({
+  app: async ({}, use, testInfo) => {
+    if (await cdpIsUp()) {
+      throw new Error(`something already uses port ${PORT}, close the other kuhkey first`);
+    }
+
+    // app output goes into a file, so we see why it broke
+    const logFile = testInfo.outputPath("app.log");
+    const log = fs.openSync(logFile, "w");
+
+    // fresh app for every test so nothing carries over
+    const proc = spawn(APP, [], {
+      cwd: path.dirname(APP),
+      stdio: ["ignore", log, log],
+      // debug builds open the webview debug port with this
+      env: { ...process.env, KUHKEY_DEBUG_PORT: String(PORT) },
+    });
+
+    let exited = false;
+    proc.on("exit", () => (exited = true));
+
+    // wait till the webview opened the debug port, or the app died
+    // first start on a fresh ci machine can be slow
+    const start = Date.now();
+    while (!exited && Date.now() - start < 60_000 && !(await cdpIsUp())) {
+      await new Promise((done) => setTimeout(done, 250));
+    }
+    if (!(await cdpIsUp())) {
+      const why = exited ? "app closed right away" : "no debug port after 60s";
+      proc.kill();
+      throw new Error(`${why}, app.log:\n${fs.readFileSync(logFile, "utf8")}`);
+    }
+
+    // SLOWMO=500 waits 500ms after every click / fill so you can watch
+    const browser = await chromium.connectOverCDP(CDP, { slowMo: Number(process.env.SLOWMO ?? 0) });
+    const context = browser.contexts()[0];
+    const page = context.pages()[0] ?? (await context.waitForEvent("page"));
+
+    // on ci we connect so early that the webview still shows an empty start page,
+    // so wait till dioxus rendered the app into #main
+    await page.locator("#main > *").first().waitFor({ timeout: 30_000 });
+
+    const video = testInfo.outputPath("video.webm");
+
+    // has to start before the trace, else it gets the smaller trace frames
+    if (recordVideo) {
+      // video has to be the same size as the window, else there is a gray box.
+      // wait till the size stayed the same 3 times in a row, to be safe
+      let width = 0;
+      let height = 0;
+      let same = 0;
+      while (same < 3) {
+        await page.waitForTimeout(200);
+        const w = await page.evaluate(() => window.innerWidth);
+        const h = await page.evaluate(() => window.innerHeight);
+        if (w === width && h === height) {
+          same++;
+        } else {
+          width = w;
+          height = h;
+          same = 0;
+        }
+      }
+      await page.screencast.start({ path: video, size: { width, height } });
+    }
+
+    // record every step (screenshots + dom), only kept when the test fails
+    await context.tracing.start({ screenshots: true, snapshots: true });
+
+    if (recordVideo) {
+      // pointer + pink box around what gets clicked / filled.
+      // no action text, the step captions explain whats happening
+      await page.screencast.showActions({
+        style: {
+          point: "width: 14px; height: 14px; border-radius: 50%; background: rgba(232, 93, 155, 0.8)",
+          highlight: "outline: 3px solid #e85d9b; border-radius: 8px; background: rgba(232, 93, 155, 0.12)",
+          title: "display: none",
+        },
+      });
+      await page.screencast.showChapter(testInfo.title, { duration: 1500 });
+    }
+
+    await use(page);
+
+    const failed = testInfo.status !== testInfo.expectedStatus;
+
+    if (recordVideo) {
+      // end card, so you see right away if it worked
+      if (failed) {
+        // first line of the error, without the terminal colors
+        const msg = (testInfo.error?.message ?? "").split("\n")[0].replace(/\x1b\[[0-9;]*m/g, "");
+        await page.screencast.showChapter("❌ failed", { description: msg, duration: 3000 });
+      } else {
+        await page.screencast.showChapter("✅ passed", { duration: 1500 });
+      }
+      // a bit of the last screen without the card on top
+      await page.waitForTimeout(1500);
+      await page.screencast.stop();
+      await testInfo.attach("video", { path: video, contentType: "video/webm" });
+    }
+
+    if (failed) {
+      // how the app looked when it failed
+      const shot = testInfo.outputPath("fail.png");
+      await page.screenshot({ path: shot });
+      await testInfo.attach("screenshot", { path: shot, contentType: "image/png" });
+
+      const trace = testInfo.outputPath("trace.zip");
+      await context.tracing.stop({ path: trace });
+      await testInfo.attach("trace", { path: trace, contentType: "application/zip" });
+    } else {
+      await context.tracing.stop();
+    }
+
+    // only disconnects, the app keeps running
+    await browser.close();
+
+    // KEEP_OPEN=1 leaves the app open after a fail so you can look around
+    if (failed && process.env.KEEP_OPEN) {
+      console.log("test failed, app stays open. close the kuhkey window to go on");
+      testInfo.setTimeout(0); // wait as long as you want
+      await new Promise((done) => proc.on("exit", done));
+    }
+
+    proc.kill();
+
+    // wait till the old webview is gone, else the next test talks to it
+    await expect.poll(cdpIsUp, { timeout: 20_000 }).toBe(false);
+  },
+
+  step: async ({ app }, use) => {
+    await use(async (title, body) => {
+      await base.step(title, async () => {
+        if (!recordVideo) {
+          await body();
+          return;
+        }
+        const caption = await app.screencast.showOverlay(captionHtml(title));
+        // a moment to read it before things happen
+        await app.waitForTimeout(700);
+        await body();
+        // when body fails the caption stays, so the video shows which step broke
+        await caption.dispose();
+      });
+    });
+  },
+});
+
+export { expect };

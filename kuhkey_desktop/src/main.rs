@@ -12,9 +12,20 @@ fn main() {
         .with_inner_size(LogicalSize::new(650.0, 650.0)) // initial size
         .with_min_inner_size(LogicalSize::new(250.0, 450.0)); // can't be resized below this
 
-    dioxus::LaunchBuilder::desktop()
-        .with_cfg(Config::new().with_window(window).with_menu(None)) //TODO: Menu ja nein?
-        .launch(Root);
+    let cfg = Config::new().with_window(window).with_menu(None); //TODO: Menu ja nein?
+
+    // e2e tests: KUHKEY_DEBUG_PORT=9222 opens the webview debug port so playwright can connect
+    // only in debug builds, release shouldnt be remote controllable
+    #[cfg(debug_assertions)]
+    let cfg = match std::env::var("KUHKEY_DEBUG_PORT") {
+        Ok(port) => cfg.with_windows_browser_args(format!(
+            // first part is wrys default, our args replace it so we keep it
+            "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection --remote-debugging-port={port}"
+        )),
+        Err(_) => cfg,
+    };
+
+    dioxus::LaunchBuilder::desktop().with_cfg(cfg).launch(Root);
 }
 
 #[component]
