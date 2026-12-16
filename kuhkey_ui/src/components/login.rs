@@ -1,5 +1,6 @@
 use crate::shared::{SelectOption, VaultSelect};
 use dioxus::prelude::*;
+use kuhkey_core::{APP_ID, VaultLocked};
 
 // label above a field
 #[component]
@@ -9,24 +10,50 @@ fn FieldLable(text: String) -> Element {
     }
 }
 
+async fn load_vaults() -> Result<Vec<VaultLocked>> {
+    let data_dir = dirs::data_dir().context("Could not find data directory")?;
+    let vaults_dir = data_dir.join(APP_ID);
+
+    let mut vaults = Vec::new();
+    if !vaults_dir.exists() {
+        return Ok(vaults);
+    }
+
+    let mut entries = tokio::fs::read_dir(&vaults_dir).await?;
+
+    while let Some(entry) = entries.next_entry().await? {
+        let vault_path = entry.path();
+        let vault = VaultLocked::async_read_from_disk(&vault_path).await?;
+        vaults.push(vault);
+    }
+
+    Ok(vaults)
+}
+
 #[component]
 pub fn Login(on_login: EventHandler<()>, on_create: EventHandler<()>) -> Element {
     let mut password = use_signal(String::new);
     let mut show_password = use_signal(|| false);
-
-    // TODO: real vaults from kuhkey_core (VaultHeader::get_name / get_id)
-    let vaults = vec![
-        SelectOption {
-            label: "personal".to_string(),
-            value: "3f6c2a8e-1b4d-4c9a-9e2f-7d5b8a1c0e42".to_string(),
-        },
-        SelectOption {
-            label: "work".to_string(),
-            value: "a91d7e40-5c2b-4f8e-b3a6-2e9c4d7f1b05".to_string(),
-        },
-    ];
-
     let mut vault = use_signal(String::new); // uuid of the selected vault
+    let vaults_resource = use_resource(move || async move { load_vaults().await });
+
+    let mut vaults: Vec<SelectOption> = Vec::new();
+    let mut select_placeholder = "Select vault";
+
+    match &*vaults_resource.read() {
+        None => {
+            select_placeholder = "Loading vaults...";
+        }
+        Some(Err(_)) => {
+            select_placeholder = "Error loading vaults";
+        }
+        Some(Ok(loaded_vaults)) => {
+            vaults.extend(loaded_vaults.iter().map(|v| SelectOption {
+                label: v.get_name().to_string(),
+                value: v.get_id().to_string(),
+            }));
+        }
+    }
 
     rsx! {
         div { class: "min-h-screen bg-cow-spots text-brand-white flex flex-col items-center justify-center gap-6 p-5",
@@ -59,13 +86,13 @@ pub fn Login(on_login: EventHandler<()>, on_create: EventHandler<()>) -> Element
                     p { class: "text-xs text-neutral-600", "Unlock a vault to see your passwords." }
                 }
 
-                //vault
+                // vault
                 div { class: "flex w-full flex-col gap-1.5",
                     FieldLable { text: "Vault" }
                     VaultSelect {
                         value: "{vault}",
-                        vaults: vaults.clone(),
-                        placeholder: "Select vault",
+                        vaults: vaults,
+                        placeholder: select_placeholder,
                         onchange: move |id: String| vault.set(id),
                         on_create: move |_| on_create.call(()),
                         on_open_file: move |_| {

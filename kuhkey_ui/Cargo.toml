@@ -7,3 +7,5 @@ edition = "2024"
 kuhkey_core = { path = "../kuhkey_core" }
 dioxus = { version = "0.7" }
 psl = "2"
+dirs = "7.0.0"
+tokio = { version = "1.54.1", features = ["rt", "fs", "io-util", "rt-multi-thread"] }
