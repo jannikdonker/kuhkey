@@ -44,11 +44,35 @@ fn first_letter(name: &str) -> String {
 }
 
 #[component]
-pub fn EntryLogo(url: String, name: String) -> Element {
+pub fn EntryLogo(
+    url: String,
+    name: String,
+    #[props(default)] small: bool, // smal for the list view, and big for the detailed view
+    #[props(default)] selected: bool,
+) -> Element {
     // domain whose icon didnt load
     let mut failed = use_signal(|| String::new());
 
     let domain = base_domain(&url);
+
+    let box_class = if !small {
+        "w-20 h-20 border-2 border-neutral-500 rounded-xl"
+    } else if selected {
+        "w-8 h-8 shrink-0 rounded-[10px] bg-brand-udder-pink"
+    } else {
+        "w-8 h-8 shrink-0 rounded-[10px] bg-accent-subtle"
+    };
+    let icon_class = if small { "w-5 h-5" } else { "w-12 h-12" };
+    let letter_class = if small {
+        "text-[13px]"
+    } else {
+        "bg-brand-udder-pink text-4xl"
+    };
+    let logo_class = if small {
+        "w-8 h-8 shrink-0"
+    } else {
+        "w-20 h-20"
+    };
 
     // no domain or icon broke -> first letter
     // TODO: settings toggle between logo or first letter
@@ -58,11 +82,11 @@ pub fn EntryLogo(url: String, name: String) -> Element {
         // also no name we take the kuhkey logo
         if letter.is_empty() {
             return rsx! {
-                img { class: "w-20 h-20", src: LOGO, alt: "" }
+                img { class: "{logo_class}", src: LOGO, alt: "" }
             };
         }
         return rsx! {
-            div { class: "w-20 h-20 border-2 border-neutral-500 rounded-xl flex items-center justify-center bg-brand-udder-pink text-brand-ink text-4xl font-bold",
+            div { class: "{box_class} flex items-center justify-center text-brand-ink {letter_class} font-bold",
                 "{letter}"
             }
         };
@@ -72,9 +96,9 @@ pub fn EntryLogo(url: String, name: String) -> Element {
 
     rsx! {
         // same size box, icon smaller inside so it doesnt get blurry
-        div { class: "w-20 h-20 border-2 border-neutral-500 rounded-xl flex items-center justify-center",
+        div { class: "{box_class} flex items-center justify-center",
             img {
-                class: "w-12 h-12",
+                class: "{icon_class}",
                 src: "{src}",
                 alt: "",
                 onerror: move |_| failed.set(domain.clone()),
