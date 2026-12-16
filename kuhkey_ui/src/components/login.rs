@@ -12,6 +12,11 @@ fn FieldLable(text: String) -> Element {
     }
 }
 
+struct LogInProps {
+    unlocked_vault: VaultUnlocked,
+    vault_key: [u8; 32],
+}
+
 /// Returns all the vaults in the data dir of the user
 async fn load_vaults() -> Result<Vec<VaultLocked>> {
     let data_dir = dirs::data_dir().context("Could not find data directory")?;
@@ -43,23 +48,31 @@ async fn load_vaults() -> Result<Vec<VaultLocked>> {
 }
 
 /// Returns the unlocked vault
-async fn try_unlock_vault(vault_uuid: String, password: String) -> Option<VaultUnlocked> {
+async fn try_unlock_vault(vault_uuid: String, password: String) -> Option<LogInProps> {
     let data_dir = dirs::data_dir()
         .context("Could not find data directory")
         .ok()?;
     let vaults_dir = data_dir.join(APP_ID);
     let vault_path = vaults_dir.join(&format!("{}.barn", vault_uuid));
     let locked_vault = VaultLocked::async_read_from_disk(&vault_path).await.ok()?;
+    let vault_key = *locked_vault.derive_key(&password).ok()?;
     // Unlock the vault in a separate thread so the UI does not freeze
     let unlocked_vault = tokio::task::spawn_blocking(move || locked_vault.unlock(&password))
         .await
         .ok()?
         .ok()?;
-    Some(unlocked_vault)
+
+    Some(LogInProps {
+        unlocked_vault,
+        vault_key,
+    })
 }
 
 #[component]
-pub fn Login(on_login: EventHandler<VaultUnlocked>, on_create: EventHandler<()>) -> Element {
+pub fn Login(
+    on_login: EventHandler<(VaultUnlocked, [u8; 32])>,
+    on_create: EventHandler<()>,
+) -> Element {
     let mut password = use_signal(String::new);
     let mut show_password = use_signal(|| false);
     let mut vault = use_signal(String::new); // uuid of the selected vault
@@ -123,8 +136,10 @@ pub fn Login(on_login: EventHandler<VaultUnlocked>, on_create: EventHandler<()>)
                         let unlocked_result = try_unlock_vault(vault_uuid, password).await;
                         unlocking_vault.set(false);
 
-                        if let Some(unlocked_vault) = unlocked_result {
-                            on_login.call(unlocked_vault);
+                        if let Some(props) = unlocked_result {
+                            let vault = props.unlocked_vault;
+                            let key = props.vault_key;
+                            on_login.call((vault, key));
                         } else {
                             info!("Vault password did not match!");
                         }

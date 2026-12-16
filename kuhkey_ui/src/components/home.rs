@@ -10,21 +10,32 @@ fn copy_to_clipboard(_text: &str) {
     //TODO;
 }
 
+// Not async because rust sucks and I hate async rust + closures
+fn update_vault(vault: &VaultUnlocked, key: &[u8; 32]) -> Result<()> {
+    let locked = vault.lock_with_key(key)?;
+    locked.write_to_disk(None)?;
+
+    Ok(())
+}
+
 #[component]
-pub fn Home(vault: Signal<Option<VaultUnlocked>>, on_logout: EventHandler<()>) -> Element {
+pub fn Home(
+    vault_session: Signal<Option<(VaultUnlocked, [u8; 32])>>,
+    on_logout: EventHandler<()>,
+) -> Element {
     let vault_entries = {
-        let guard = vault.read();
+        let guard = vault_session.read();
         let v = guard
             .as_ref()
             .expect("Vault has to be unlocked at this point");
-        v.get_entries().to_vec()
+        v.0.get_entries().to_vec()
     };
     let vault_name = {
-        let guard = vault.read();
+        let guard = vault_session.read();
         let v = guard
             .as_ref()
             .expect("Vault has to be unlocked at this point");
-        v.get_name().to_string()
+        v.0.get_name().to_string()
     };
     let mut search = use_signal(String::new);
     let mut selected = use_signal(|| 0usize);
@@ -50,12 +61,16 @@ pub fn Home(vault: Signal<Option<VaultUnlocked>>, on_logout: EventHandler<()>) -
         return rsx! {
             EditAdd {
                 entry,
+                // Click on the new entry button
                 on_save: move |updated: Entry| {
-                    if let Some(mut v) = vault.as_mut() {
-                        v.add_entry(updated);
-                    }
-                    show_password.set(false);
-                    editing.set(None);
+                  let mut guard = vault_session.write();
+                      if let Some((vault, key)) = guard.as_mut() {
+                      vault.add_entry(updated);
+                      let _ = update_vault(vault, key); // No spawn, no lifetimes!
+                  }
+
+                  show_password.set(false);
+                  editing.set(None);
                 },
                 on_cancel: move |_| editing.set(None),
             }

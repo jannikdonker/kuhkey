@@ -10,21 +10,23 @@ use kuhkey_core::VaultUnlocked;
 
 #[component]
 pub fn App() -> Element {
-    let mut unlocked_vault = use_signal(|| None::<VaultUnlocked>);
+    let mut vault_session = use_signal(|| None::<(VaultUnlocked, [u8; 32])>);
     let mut creating = use_signal(|| false);
 
     rsx! {
-        if unlocked_vault.read().is_some() {
+        if vault_session.read().is_some() {
             Home {
-                vault: unlocked_vault,
-                on_logout: move |_| unlocked_vault.set(None),
+                vault_session: vault_session,
+                on_logout: move |_| vault_session.set(None),
             }
         } else if creating() {
             CreateVault { on_back: move |_| creating.set(false) }
         }
         else {
             Login {
-                on_login: move |vault| unlocked_vault.set(Some(vault)),
+              on_login: move |(vault, key)| {
+                vault_session.set(Some((vault, key)));
+              },
                 on_create: move |_| creating.set(true),
             }
         }
