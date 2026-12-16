@@ -183,7 +183,7 @@ pub fn Home(on_logout: EventHandler<()>) -> Element {
                             class: "flex-1 min-w-0 bg-transparent outline-none text-sm placeholder:text-neutral-600",
                             r#type: "search",
                             placeholder: "Search entries",
-                            initial_value: "{search.peek()}",
+                            value: "{search}",
                             oninput: move |e| search.set(e.value()),
                         }
                         span { class: "text-neutral-600", SearchIcon {} }

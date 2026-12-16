@@ -82,6 +82,7 @@ pub fn Login(on_login: EventHandler<()>, on_create: EventHandler<()>) -> Element
                             class: "flex-1 min-w-0 bg-transparent outline-none text-sm",
                             r#type: if show_password() { "text" } else { "password" },
                             placeholder: "Enter master password",
+                            value: "{password}",
                             oninput: move |e| password.set(e.value()),
                         }
                         button {

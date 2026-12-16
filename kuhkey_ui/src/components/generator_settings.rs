@@ -21,7 +21,7 @@ fn NumberField(text: String, value: usize, on_change: EventHandler<usize>) -> El
                 r#type: "number",
                 min: "1",
                 max: "{MAXIMUM_PASSWORD_LENGTH}",
-                initial_value: "{value}",
+                value: "{value}",
                 oninput: move |e| {
                     if let Ok(n) = e.value().parse() {
                         on_change.call(n);
@@ -57,7 +57,7 @@ fn CharField(text: String, value: Option<char>, on_change: EventHandler<Option<c
                 r#type: "text",
                 maxlength: "1",
                 placeholder: "none",
-                initial_value: value.map(String::from).unwrap_or_default(),
+                value: value.map(String::from).unwrap_or_default(),
                 oninput: move |e| on_change.call(e.value().chars().last()),
             }
         }

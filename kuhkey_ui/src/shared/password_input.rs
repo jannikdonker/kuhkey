@@ -4,6 +4,7 @@ use dioxus::prelude::*;
 
 #[component]
 pub fn PasswordInput(
+    value: String,
     oninput: EventHandler<FormEvent>,
     show: bool,
     on_toggel: EventHandler<()>,
@@ -15,6 +16,7 @@ pub fn PasswordInput(
                 class: "flex-1 min-w-0 bg-transparent outline-none text-sm",
                 r#type: if show { "text" } else { "password" },
                 placeholder: "{placeholder}",
+                value: "{value}",
                 oninput: move |e| oninput.call(e),
             }
 
