@@ -4,7 +4,3 @@ members = [
   "kuhkey_cli",
   "kuhkey_core"
 , "kuhkey_desktop", "kuhkey_ext", "kuhkey_server", "kuhkey_ui"]
-
-# zxcvbn is very slow unoptimized; optimize it even in dev builds so password strength stays snappy
-[profile.dev.package.zxcvbn]
-opt-level = 3
