@@ -99,9 +99,37 @@ jobs:
       - name: Run tests
         run: cargo test --workspace --verbose
 
+  # checks if the ui could be affected, so e2e doesnt run for cli/server/docs only changes
+  changes:
+    name: Detect UI changes
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read # for checkout
+      pull-requests: read # to list the changed files of a pr
+    outputs:
+      ui: ${{ steps.filter.outputs.ui }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # core is in here too, the e2e test runs core code through the ui
+      - uses: dorny/paths-filter@v4
+        id: filter
+        with:
+          filters: |
+            ui:
+              - 'kuhkey_desktop/**'
+              - 'kuhkey_ui/**'
+              - 'kuhkey_core/**'
+              - 'assets/**'
+              - 'e2e/**'
+              - 'Cargo.toml'
+              - 'Cargo.lock'
+              - '.github/workflows/rust.yml'
+
   e2e:
     name: E2E (Windows)
-    needs: lint
+    needs: [lint, changes]
+    if: needs.changes.outputs.ui == 'true'
     # webview2 only lets playwright in on windows
     runs-on: windows-latest
     steps:
