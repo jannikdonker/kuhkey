@@ -10,7 +10,8 @@ fn copy_to_clipboard(_text: &str) {
     //TODO;
 }
 
-// Not async because rust sucks and I hate async rust + closures
+// Sadly not async because the trouble of making it work asynchronisly
+// would not be worth the trouble!
 fn update_vault(vault: &VaultUnlocked, key: &[u8; 32]) -> Result<()> {
     let locked = vault.lock_with_key(key)?;
     locked.write_to_disk(None)?;
@@ -66,7 +67,7 @@ pub fn Home(
                   let mut guard = vault_session.write();
                       if let Some((vault, key)) = guard.as_mut() {
                       vault.add_entry(updated);
-                      let _ = update_vault(vault, key); // No spawn, no lifetimes!
+                      let _ = update_vault(vault, key);
                   }
 
                   show_password.set(false);
