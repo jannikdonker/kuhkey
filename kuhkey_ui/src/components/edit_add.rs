@@ -52,7 +52,9 @@ pub fn EditAdd(entry: Entry, on_save: EventHandler<Entry>, on_cancel: EventHandl
                 input { class: input_class, placeholder: "Name", initial_value: "{name.peek()}", oninput: move |e| name.set(e.value()) }
                 input { class: input_class, placeholder: "URL", initial_value: "{url.peek()}", oninput: move |e| url.set(e.value()) }
                 div { class: "relative",
-                    input { key: "{username_gen}", class: "{input_class} pr-24", placeholder: "Username", initial_value: "{username.peek()}", oninput: move |e| username.set(e.value()) }
+                    for k in [username_gen()] {
+                        input { key: "{k}", class: "{input_class} pr-24", placeholder: "Username", initial_value: "{username.peek()}", oninput: move |e| username.set(e.value()) }
+                    }
                     div { class: "absolute right-2 top-1/2 -translate-y-1/2 flex gap-3",
                         button {
                             class: "px-2 py-1 text-sm border border-line rounded bg-page hover:border-brand-udder-pink-hover cursor-pointer",
@@ -77,7 +79,9 @@ pub fn EditAdd(entry: Entry, on_save: EventHandler<Entry>, on_cancel: EventHandl
                     }
                 }
                 div { class: "relative",
-                    input { key: "{password_gen}", class: "{input_class} pr-48", placeholder: "Password", initial_value: "{password.peek()}", oninput: move |e| password.set(e.value()) }
+                    for k in [password_gen()] {
+                        input { key: "{k}", class: "{input_class} pr-48", placeholder: "Password", initial_value: "{password.peek()}", oninput: move |e| password.set(e.value()) }
+                    }
                     div { class: "absolute right-2 top-1/2 -translate-y-1/2 flex gap-3",
                         button {
                             class: "px-2 py-1 text-sm border border-line rounded bg-page hover:border-brand-udder-pink-hover cursor-pointer",
