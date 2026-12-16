@@ -33,7 +33,7 @@ pub enum EntryCommands {
     /// Edit an entry
     Edit(EditArgs),
 
-    /// check how strong the password is
+    /// Check how strong the password is
     Strength(StrengthArgs),
 }
 
