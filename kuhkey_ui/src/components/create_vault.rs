@@ -1,5 +1,6 @@
 use crate::shared::{BackIcon, CheckIcon, FieldLable, Input, PasswordInput};
 use dioxus::prelude::*;
+use kuhkey_core::VaultUnlocked;
 use kuhkey_core::strength::{password_strength, strength_text};
 
 // class for one piece of the bar
@@ -11,6 +12,18 @@ fn bar_class(piece: i32, points: i32) -> String {
     } else {
         "h-1 flex-1 rounded-[2px] bg-error".to_string()
     }
+}
+
+async fn create_vault(vault_name: String, vault_password: String) -> Option<()> {
+    let vault = VaultUnlocked::new(&vault_name).ok()?;
+    // Lock the vault in a seperate thread so the UI does not freeze
+    let vault_locked = tokio::task::spawn_blocking(move || vault.lock(&vault_password))
+        .await
+        .ok()?
+        .ok()?;
+    vault_locked.async_write_to_disk(None).await.ok()?;
+
+    Some(())
 }
 
 #[component]
@@ -34,6 +47,7 @@ pub fn CreateVault(on_back: EventHandler<()>) -> Element {
 
     // only with a name and the same psw twice
     let can_create = !name().is_empty() && same;
+    let mut creating_vault = use_signal(|| false);
 
     rsx! {
         div { class: "min-h-screen bg-cow-spots flex flex-col items-center justify-center p-5",
@@ -42,9 +56,22 @@ pub fn CreateVault(on_back: EventHandler<()>) -> Element {
                 class: "flex w-[300px] flex-col items-start gap-3.5 bg-card text-card-fg border border-card-line shadow-card dark:shadow-none p-6 rounded-[20px]",
                 onsubmit: move |evt| {
                     evt.prevent_default();
-                    if can_create {
-                        //TODO: kuhkey_core, create and save the vault
-                        on_back.call(());
+                    if can_create && !creating_vault() {
+
+                        creating_vault.set(true);
+
+                        let vault_name = name.read().clone();
+                        let vault_password = password.read().clone();
+                        spawn(async move {
+                                let result = create_vault(vault_name, vault_password).await;
+                                creating_vault.set(false);
+
+                                if result.is_some() {
+                                    on_back.call(());
+                                } else {
+                                    info!("Something went wrong...!");
+                                }
+                        });
                     }
                 },
 
