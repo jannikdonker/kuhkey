@@ -39,7 +39,7 @@ pub fn CreateVault(on_back: EventHandler<()>) -> Element {
         div { class: "min-h-screen bg-cow-spots flex flex-col items-center justify-center p-5",
             //card
             form {
-                class: "flex w-[300px] flex-col items-start gap-3.5 bg-card text-card-fg border border-card-line shadow-card dark:shadow-glow p-6 rounded-[20px]",
+                class: "flex w-[300px] flex-col items-start gap-3.5 bg-card text-card-fg border border-card-line shadow-card dark:shadow-none p-6 rounded-[20px]",
                 onsubmit: move |evt| {
                     evt.prevent_default();
                     if can_create {
