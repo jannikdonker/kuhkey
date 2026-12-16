@@ -1,6 +1,6 @@
-use crate::shared::{SelectOption, VaultSelect};
+use crate::shared::{SelectOption, SpinnerIcon, VaultSelect};
 use dioxus::prelude::*;
-use kuhkey_core::{APP_ID, VaultLocked};
+use kuhkey_core::{APP_ID, VaultLocked, VaultUnlocked};
 
 // label above a field
 #[component]
@@ -10,6 +10,7 @@ fn FieldLable(text: String) -> Element {
     }
 }
 
+/// Returns all the vaults in the data dir of the user
 async fn load_vaults() -> Result<Vec<VaultLocked>> {
     let data_dir = dirs::data_dir().context("Could not find data directory")?;
     let vaults_dir = data_dir.join(APP_ID);
@@ -30,11 +31,28 @@ async fn load_vaults() -> Result<Vec<VaultLocked>> {
     Ok(vaults)
 }
 
+/// Returns the unlocked vault
+async fn try_unlock_vault(vault_uuid: String, password: String) -> Option<VaultUnlocked> {
+    let data_dir = dirs::data_dir()
+        .context("Could not find data directory")
+        .ok()?;
+    let vaults_dir = data_dir.join(APP_ID);
+    let vault_path = vaults_dir.join(&format!("{}.barn", vault_uuid));
+    let locked_vault = VaultLocked::async_read_from_disk(&vault_path).await.ok()?;
+    // Unlock the vault in a separate thread so the UI does not freeze
+    let unlocked_vault = tokio::task::spawn_blocking(move || locked_vault.unlock(&password))
+        .await
+        .ok()?
+        .ok()?;
+    Some(unlocked_vault)
+}
+
 #[component]
 pub fn Login(on_login: EventHandler<()>, on_create: EventHandler<()>) -> Element {
     let mut password = use_signal(String::new);
     let mut show_password = use_signal(|| false);
     let mut vault = use_signal(String::new); // uuid of the selected vault
+    let mut unlocking_vault = use_signal(|| false);
     let vaults_resource = use_resource(move || async move { load_vaults().await });
 
     let mut vaults: Vec<SelectOption> = Vec::new();
@@ -74,10 +92,27 @@ pub fn Login(on_login: EventHandler<()>, on_create: EventHandler<()>) -> Element
             form {
                 // light-only: the card is still white in dark mode, so the dropdown stays light too
                 class: "light-only flex w-[300px] flex-col items-start gap-3.5 bg-brand-white text-brand-ink shadow-card p-6 rounded-[20px]",
+                // Pressing the "unlock" button
                 onsubmit: move |evt| {
                     evt.prevent_default();
-                    //TODO: kuhkey_core
-                    on_login.call(());
+                    if unlocking_vault() {
+                        return;
+                    }
+
+                    unlocking_vault.set(true);
+                    let vault_uuid = vault.read().clone();
+                    let password = password.read().clone();
+                    spawn(async move {
+                        let unlocked_result = try_unlock_vault(vault_uuid, password).await;
+                        unlocking_vault.set(false);
+
+                        if unlocked_result.is_some() {
+                            //TODO: Do something with the unlocked vault
+                            on_login.call(());
+                        } else {
+                            info!("Vault password did not match!");
+                        }
+                    });
                 },
 
                 //title
@@ -122,8 +157,12 @@ pub fn Login(on_login: EventHandler<()>, on_create: EventHandler<()>) -> Element
                 }
 
                 button {
-                    class: "flex h-[42px] w-full justify-center items-center bg-brand-udder-pink hover:bg-brand-udder-pink-hover text-brand-ink font-semibold rounded-xl cursor-pointer",
+                    class: "flex h-[42px] w-full justify-center items-center gap-2 bg-brand-udder-pink hover:bg-brand-udder-pink-hover text-brand-ink font-semibold rounded-xl cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed",
                     r#type: "submit",
+                    disabled: unlocking_vault(),
+                    if unlocking_vault() {
+                        SpinnerIcon {}
+                    }
                     "Unlock"
                 }
             }

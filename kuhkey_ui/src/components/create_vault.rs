@@ -1,4 +1,4 @@
-use crate::shared::{BackIcon, CheckIcon, FieldLable, Input, PasswordInput};
+use crate::shared::{BackIcon, CheckIcon, FieldLable, Input, PasswordInput, SpinnerIcon};
 use dioxus::prelude::*;
 use kuhkey_core::VaultUnlocked;
 use kuhkey_core::strength::{password_strength, strength_text};
@@ -22,7 +22,6 @@ async fn create_vault(vault_name: String, vault_password: String) -> Option<()> 
         .ok()?
         .ok()?;
     vault_locked.async_write_to_disk(None).await.ok()?;
-
     Some(())
 }
 
@@ -153,9 +152,12 @@ pub fn CreateVault(on_back: EventHandler<()>) -> Element {
                 }
 
                 button {
-                    class: "flex h-[42px] w-full justify-center items-center bg-brand-udder-pink hover:bg-brand-udder-pink-hover text-brand-ink font-semibold rounded-xl cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed",
+                    class: "flex h-[42px] w-full justify-center items-center gap-2 bg-brand-udder-pink hover:bg-brand-udder-pink-hover text-brand-ink font-semibold rounded-xl cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed",
                     r#type: "submit",
-                    disabled: !can_create,
+                    disabled: !can_create || creating_vault(),
+                    if creating_vault() {
+                        SpinnerIcon {}
+                    }
                     "Create vault"
                 }
             }
