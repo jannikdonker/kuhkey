@@ -48,7 +48,7 @@ async fn try_unlock_vault(vault_uuid: String, password: String) -> Option<VaultU
 }
 
 #[component]
-pub fn Login(on_login: EventHandler<()>, on_create: EventHandler<()>) -> Element {
+pub fn Login(on_login: EventHandler<VaultUnlocked>, on_create: EventHandler<()>) -> Element {
     let mut password = use_signal(String::new);
     let mut show_password = use_signal(|| false);
     let mut vault = use_signal(String::new); // uuid of the selected vault
@@ -102,13 +102,18 @@ pub fn Login(on_login: EventHandler<()>, on_create: EventHandler<()>) -> Element
                     unlocking_vault.set(true);
                     let vault_uuid = vault.read().clone();
                     let password = password.read().clone();
+
+                    if password.is_empty() || vault_uuid.is_empty() {
+                      unlocking_vault.set(false);
+                      return;
+                    }
+
                     spawn(async move {
                         let unlocked_result = try_unlock_vault(vault_uuid, password).await;
                         unlocking_vault.set(false);
 
-                        if unlocked_result.is_some() {
-                            //TODO: Do something with the unlocked vault
-                            on_login.call(());
+                        if let Some(unlocked_vault) = unlocked_result {
+                            on_login.call(unlocked_vault);
                         } else {
                             info!("Vault password did not match!");
                         }

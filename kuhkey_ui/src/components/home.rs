@@ -4,125 +4,36 @@ use super::header::Header;
 use crate::images::MARK;
 use crate::shared::{Button, GeneratorIcon, PlusIcon, SearchIcon};
 use dioxus::prelude::*;
-use kuhkey_core::Entry;
-
-// TODO: replace with entries from kuhkey_core::open_vault
-fn mock_entries() -> Vec<Entry> {
-    let e = |url: &str, username: &str, name: &str, password: &str, notes: &str| {
-        Entry::new(name, password, username, url, notes)
-    };
-
-    vec![
-        e(
-            "github.com",
-            "flo2505",
-            "github",
-            "hunter2-hunter2",
-            "Personal account",
-        ),
-        e(
-            "users.rust-lang.org",
-            "kyara",
-            "rust",
-            "correct-horse-battery",
-            "",
-        ),
-        e(
-            "uni.example.edu",
-            "s1234567",
-            "uni",
-            "s3cret!pass",
-            "Student portal",
-        ),
-        e("github.com", "yoshi-dev", "GitHub", "muh-1234", ""),
-        e(
-            "mail.example.com",
-            "yoshi.kuh@example.com",
-            "Email",
-            "grass-is-green",
-            "",
-        ),
-        e(
-            "bank.example.de",
-            "DE-4471-2093",
-            "Bank",
-            "milk&cookies!",
-            "",
-        ),
-        e(
-            "netflix.com",
-            "moovie.night@example.com",
-            "Netflix",
-            "Moo!Flix#2026",
-            "",
-        ),
-        e(
-            "spotify.com",
-            "cowbell_beats",
-            "Spotify",
-            "cowbell-4ever",
-            "",
-        ),
-        e(
-            "amazon.de",
-            "hay.shopper@example.de",
-            "Amazon",
-            "Hay$Bale_77",
-            "",
-        ),
-        e(
-            "discord.com",
-            "UdderChaos#0420",
-            "Discord",
-            "udder.chaos.9",
-            "",
-        ),
-        e(
-            "store.steampowered.com",
-            "pasture_gamer",
-            "Steam",
-            "pasture-gamer-42",
-            "",
-        ),
-        e("reddit.com", "u/holy_cow_99", "Reddit", "r/cows<3moo", ""),
-        e(
-            "accounts.google.com",
-            "grazing.field@gmail.example",
-            "Google",
-            "Gr4zing!Field",
-            "",
-        ),
-        e(
-            "portal.uni.example.de",
-            "s1234567@uni.example.de",
-            "University Portal",
-            "semester_Kuh_WS26",
-            "",
-        ),
-        e(
-            "a-very-long-subdomain.for-layout-testing.example.com",
-            "a.very.long.username.for.layout.testing@example.com",
-            "Very Long Name For Testing",
-            "xK9#mP2$vL7@qR4!nB8&wT5^zF3*hJ6",
-            "",
-        ),
-    ]
-}
+use kuhkey_core::{Entry, VaultUnlocked};
 
 fn copy_to_clipboard(_text: &str) {
     //TODO;
 }
 
 #[component]
-pub fn Home(on_logout: EventHandler<()>) -> Element {
-    let mut entries = use_signal(mock_entries);
+pub fn Home(vault: Signal<Option<VaultUnlocked>>, on_logout: EventHandler<()>) -> Element {
+    let vault_entries = {
+        let guard = vault.read();
+        let v = guard
+            .as_ref()
+            .expect("Vault has to be unlocked at this point");
+        v.get_entries().to_vec()
+    };
+    let vault_name = {
+        let guard = vault.read();
+        let v = guard
+            .as_ref()
+            .expect("Vault has to be unlocked at this point");
+        v.get_name().to_string()
+    };
     let mut search = use_signal(String::new);
     let mut selected = use_signal(|| 0usize);
     let mut show_password = use_signal(|| false);
     let mut editing = use_signal(|| None::<Entry>);
 
     let query = search().to_lowercase();
-    let filtered: Vec<(usize, Entry)> = entries()
+    let filtered: Vec<(usize, Entry)> = vault_entries
+        .clone()
         .into_iter()
         .enumerate()
         .filter(|(_, e)| {
@@ -133,26 +44,16 @@ pub fn Home(on_logout: EventHandler<()>) -> Element {
         })
         .collect();
 
-    let current = entries().get(selected()).cloned();
+    let current = vault_entries.get(selected()).cloned();
 
     if let Some(entry) = editing() {
         return rsx! {
             EditAdd {
                 entry,
                 on_save: move |updated: Entry| {
-                    //TODO: actually save in vault
-                    let mut list = entries.write();
-                    let idx = match list.iter().position(|e| e.get_id() == updated.get_id()) {
-                        Some(idx) => {
-                            list[idx] = updated;
-                            idx
-                        }
-                        None => {
-                            list.push(updated);
-                            list.len() -1
-                        }
-                    };
-                    selected.set(idx);
+                    if let Some(mut v) = vault.as_mut() {
+                        v.add_entry(updated);
+                    }
                     show_password.set(false);
                     editing.set(None);
                 },
@@ -161,15 +62,13 @@ pub fn Home(on_logout: EventHandler<()>) -> Element {
         };
     }
 
-    // TODO: real vault name from kuhkey_core
-    let vault_name = "Personal".to_string();
-    let count = entries().len();
-    let is_empty = entries().is_empty();
+    let count = vault_entries.len();
+    let is_empty = vault_entries.is_empty();
 
     rsx! {
         div { class: "light-only h-screen flex flex-col bg-brand-white text-brand-ink",
             Header {
-                vault: vault_name.clone(),
+                vault: &vault_name,
                 on_lock: move |_| on_logout.call(()),
             }
 
@@ -289,7 +188,7 @@ pub fn Home(on_logout: EventHandler<()>) -> Element {
                                 //edit button
                                 Button {
                                     class: "ml-auto self-start",
-                                    onclick: move |_| editing.set(entries().get(selected()).cloned()),
+                                    onclick: move |_| editing.set(vault_entries.get(selected()).cloned()),
                                     "edit"
                                 }
                             }
