@@ -200,21 +200,34 @@ pub fn Home(on_logout: EventHandler<()>) -> Element {
                             "Nothing here yet"
                         }
                     } else {
-                        div { class: "flex-1 min-h-0 flex flex-col gap-2 overflow-y-auto",
+                        div { class: "flex-1 min-h-0 flex flex-col gap-0.5 overflow-y-auto",
                             for (idx, entry) in filtered {
                                 button {
                                     key: "{idx}",
                                     class: if idx == selected() {
-                                        "text-left px-3 py-2 border border-brand-udder-pink-hover rounded-lg cursor-pointer"
+                                        "flex items-center gap-2.5 px-[9px] py-[7px] text-left border border-brand-udder-pink bg-accent-faint rounded-xl cursor-pointer"
                                     } else {
-                                        "text-left px-3 py-2 border border-neutral-500 rounded-lg hover:border-brand-udder-pink-hover cursor-pointer"
+                                        "flex items-center gap-2.5 px-[9px] py-[7px] text-left border border-transparent rounded-xl hover:bg-surface cursor-pointer"
                                     },
                                     onclick: move |_| {
                                         selected.set(idx);
                                         show_password.set(false);
                                     },
-                                    div { class: "font-semibold truncate", "{entry.get_name()}" }
-                                    div { class: "text-sm opacity-70 truncate", "{entry.get_username()}" }
+                                    //favicon, first letter if it doesnt load
+                                    EntryLogo {
+                                        url: entry.get_url().to_string(),
+                                        name: entry.get_name().to_string(),
+                                        small: true,
+                                        selected: idx == selected(),
+                                    }
+                                    div { class: "flex-1 min-w-0 flex flex-col gap-px",
+                                        div { class: "text-[13px] leading-[normal] font-semibold truncate",
+                                            "{entry.get_name()}"
+                                        }
+                                        div { class: "text-xs leading-[normal] text-muted truncate",
+                                            "{entry.get_username()}"
+                                        }
+                                    }
                                 }
                             }
                         }
