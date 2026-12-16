@@ -1,3 +1,5 @@
+use std::ffi::OsStr;
+
 use crate::shared::{SelectOption, SpinnerIcon, VaultSelect};
 use dioxus::prelude::*;
 use kuhkey_core::{APP_ID, VaultLocked, VaultUnlocked};
@@ -24,6 +26,15 @@ async fn load_vaults() -> Result<Vec<VaultLocked>> {
 
     while let Some(entry) = entries.next_entry().await? {
         let vault_path = entry.path();
+
+        let Some(extension) = vault_path.extension() else {
+            continue;
+        };
+
+        if extension != OsStr::new("barn") {
+            continue;
+        }
+
         let vault = VaultLocked::async_read_from_disk(&vault_path).await?;
         vaults.push(vault);
     }
