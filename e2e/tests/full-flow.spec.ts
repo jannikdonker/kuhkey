@@ -1,6 +1,39 @@
+import type { Page } from "@playwright/test";
+import fs from "node:fs";
+import path from "node:path";
 import { test, expect } from "../fixtures";
 
-test("create vault, unlock, add entry with generated stuff", async ({ app: page, step }) => {
+// vaults are real files now and stay on disk, so every run needs its own name
+const VAULT = `Test vault ${Date.now()}`;
+const PASSWORD = "moo-moo-123";
+
+// argon2 is slow in debug builds: ~4s on ci, and unlocking runs it twice. default 5s is too short
+const CRYPTO = { timeout: 30_000 };
+
+async function unlock(page: Page) {
+  await page.getByRole("button", { name: "Select vault" }).click();
+  await page.getByRole("button", { name: VAULT, exact: true }).click();
+  await page.getByPlaceholder("Enter master password").fill(PASSWORD);
+  await page.getByRole("button", { name: "Unlock" }).click();
+  // only the header of an open vault has a lock button
+  await expect(page.getByRole("button", { name: "Lock", exact: true })).toBeVisible(CRYPTO);
+  await expect(page.getByRole("button", { name: VAULT, exact: true })).toBeVisible();
+}
+
+// the app saves into the real data dir, windows doesnt let us move it with an env var.
+// the vault name is plain text in the file, so this only deletes the vault from this run
+test.afterEach(() => {
+  const dir = path.join(process.env.APPDATA!, "de.kuhkey");
+  if (!fs.existsSync(dir)) return;
+  for (const file of fs.readdirSync(dir)) {
+    const vault = path.join(dir, file);
+    if (file.endsWith(".barn") && fs.readFileSync(vault).includes(VAULT)) {
+      fs.rmSync(vault);
+    }
+  }
+});
+
+test("create vault, unlock, add entry, lock and unlock again", async ({ app: page, step }) => {
   await step("make a new vault", async () => {
     // vault picker is a custom dropdown (#204), open it and pick "Create new vault"
     await page.getByRole("button", { name: "Select vault" }).click();
@@ -10,21 +43,19 @@ test("create vault, unlock, add entry with generated stuff", async ({ app: page,
     const createBtn = page.getByRole("button", { name: "Create vault" });
     await expect(createBtn).toBeDisabled();
 
-    await page.getByPlaceholder("e.g. Work").fill("Test vault");
-    await page.getByPlaceholder("Enter master password").fill("moo-moo-123");
-    await page.getByPlaceholder("Repeat master password").fill("moo-moo-123");
+    await page.getByPlaceholder("e.g. Work").fill(VAULT);
+    await page.getByPlaceholder("Enter master password").fill(PASSWORD);
+    await page.getByPlaceholder("Repeat master password").fill(PASSWORD);
     await expect(page.getByText("Passwords match")).toBeVisible();
     await createBtn.click();
+    // back on the login once the vault is encrypted and saved
+    await expect(page.getByText("Welcome back")).toBeVisible(CRYPTO);
   });
 
   await step("unlock it with the master password", async () => {
-    // TODO: pick "Test vault" once vaults come from kuhkey_core
-    await expect(page.getByText("Welcome back")).toBeVisible();
-    await page.getByRole("button", { name: "Select vault" }).click();
-    await page.getByRole("button", { name: "personal", exact: true }).click();
-    await page.getByPlaceholder("Enter master password").fill("moo-moo-123");
-    await page.getByRole("button", { name: "Unlock" }).click();
-    await expect(page.getByText("All entries · 15")).toBeVisible();
+    await unlock(page);
+    await expect(page.getByText("All entries · 0", { exact: true })).toBeVisible();
+    await expect(page.getByText("Your vault is empty")).toBeVisible();
   });
 
   await step("add a new login", async () => {
@@ -76,11 +107,23 @@ test("create vault, unlock, add entry with generated stuff", async ({ app: page,
 
   await step("save and check the new login", async () => {
     await page.getByRole("button", { name: "Save" }).click();
-    await expect(page.getByText("All entries · 16")).toBeVisible();
+    await expect(page.getByText("All entries · 1", { exact: true })).toBeVisible();
     await expect(page.getByRole("heading", { name: "Cow Shop" })).toBeVisible();
     // list and detail both show it, last one is the detail
     await expect(page.getByText(genUser, { exact: true }).last()).toBeVisible();
 
+    await page.getByRole("button", { name: "show", exact: true }).click();
+    await expect(page.getByText(genPhrase, { exact: true })).toBeVisible();
+  });
+
+  await step("lock it, unlock again, the login is still there", async () => {
+    await page.getByRole("button", { name: "Lock", exact: true }).click();
+    await expect(page.getByText("Welcome back")).toBeVisible();
+
+    // read from disk again, so this only works if the entry was really saved
+    await unlock(page);
+    await expect(page.getByText("All entries · 1", { exact: true })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Cow Shop" })).toBeVisible();
     await page.getByRole("button", { name: "show", exact: true }).click();
     await expect(page.getByText(genPhrase, { exact: true })).toBeVisible();
   });
