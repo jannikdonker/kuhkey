@@ -14,6 +14,7 @@ fn bar_class(piece: i32, points: i32) -> String {
     }
 }
 
+#[cfg(not(target_arch = "wasm32"))]
 async fn create_vault(vault_name: String, vault_password: String) -> Option<()> {
     let vault = VaultUnlocked::new(&vault_name).ok()?;
     // Lock the vault in a seperate thread so the UI does not freeze
@@ -22,6 +23,15 @@ async fn create_vault(vault_name: String, vault_password: String) -> Option<()> 
         .ok()?
         .ok()?;
     vault_locked.async_write_to_disk(None).await.ok()?;
+    Some(())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn create_vault(vault_name: String, vault_password: String) -> Option<()> {
+    let vault = VaultUnlocked::new(&vault_name).ok()?;
+
+    let vault_locked = vault.lock(&vault_password).ok()?;
+    vault_locked.write_to_disk(None).ok()?;
     Some(())
 }
 
@@ -61,15 +71,21 @@ pub fn CreateVault(on_back: EventHandler<()>) -> Element {
 
                         let vault_name = name.read().clone();
                         let vault_password = password.read().clone();
-                        spawn(async move {
-                                let result = create_vault(vault_name, vault_password).await;
-                                creating_vault.set(false);
 
-                                if result.is_some() {
-                                    on_back.call(());
-                                } else {
-                                    info!("Something went wrong...!");
-                                }
+                        spawn(async move {
+                            #[cfg(not(target_arch = "wasm32"))]
+                            let result = create_vault(vault_name, vault_password).await;
+
+                            #[cfg(target_arch = "wasm32")]
+                            let result = create_vault(vault_name, vault_password);
+
+                            creating_vault.set(false);
+
+                            if result.is_some() {
+                                on_back.call(());
+                            } else {
+                                info!("Something went wrong...!");
+                            }
                         });
                     }
                 },

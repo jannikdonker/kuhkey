@@ -3435,6 +3435,7 @@ dependencies = [
  "kuhkey_core",
  "psl",
  "tokio",
+ "uuid",
 ]
 
 [[package]]

@@ -10,9 +10,23 @@ fn copy_to_clipboard(_text: &str) {
     //TODO;
 }
 
-// Sadly not async because the trouble of making it work asynchronisly
-// would not be worth the trouble!
-fn update_vault(vault: &VaultUnlocked, key: &[u8; 32]) -> Result<()> {
+// Not async because I don't have time for it rn and we can always change it later
+//
+// this is a big TODO!
+fn vault_add_entry_and_update(
+    vault: &mut VaultUnlocked,
+    key: &[u8; 32],
+    new_entry: &Entry,
+) -> Result<()> {
+    let entry_id = new_entry.get_id();
+
+    if let Some(existing) = vault.get_entry_mut(entry_id) {
+        // The entry does already exist, update it
+        *existing = new_entry.clone();
+    } else {
+        vault.add_entry(new_entry.clone());
+    }
+
     let locked = vault.lock_with_key(key)?;
     locked.write_to_disk(None)?;
 
@@ -64,11 +78,10 @@ pub fn Home(
                 entry,
                 // Click on the new entry button
                 on_save: move |updated: Entry| {
-                  let mut guard = vault_session.write();
-                      if let Some((vault, key)) = guard.as_mut() {
-                      vault.add_entry(updated);
-                      let _ = update_vault(vault, key);
-                  }
+                    let mut guard = vault_session.write();
+                    if let Some((vault, key)) = guard.as_mut() {
+                      let _ = vault_add_entry_and_update(vault, key, &updated);
+                    }
 
                   show_password.set(false);
                   editing.set(None);
