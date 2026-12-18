@@ -1,5 +1,8 @@
-use crate::shared::{SelectOption, VaultSelect};
+use std::ffi::OsStr;
+
+use crate::shared::{SelectOption, SpinnerIcon, VaultSelect};
 use dioxus::prelude::*;
+use kuhkey_core::{APP_ID, VaultLocked, VaultUnlocked};
 
 // label above a field
 #[component]
@@ -9,24 +12,147 @@ fn FieldLable(text: String) -> Element {
     }
 }
 
+struct LogInProps {
+    unlocked_vault: VaultUnlocked,
+    vault_key: [u8; 32],
+}
+
+/// Returns all the vaults in the data dir of the user
+#[cfg(not(target_arch = "wasm32"))]
+async fn load_vaults() -> Result<Vec<VaultLocked>> {
+    let data_dir = dirs::data_dir().context("Could not find data directory")?;
+    let vaults_dir = data_dir.join(APP_ID);
+
+    let mut vaults = Vec::new();
+    if !vaults_dir.exists() {
+        return Ok(vaults);
+    }
+
+    let mut entries = tokio::fs::read_dir(&vaults_dir).await?;
+
+    while let Some(entry) = entries.next_entry().await? {
+        let vault_path = entry.path();
+
+        let Some(extension) = vault_path.extension() else {
+            continue;
+        };
+
+        if extension != OsStr::new("barn") {
+            continue;
+        }
+
+        let vault = VaultLocked::async_read_from_disk(&vault_path).await?;
+        vaults.push(vault);
+    }
+
+    Ok(vaults)
+}
+
+#[cfg(target_arch = "wasm32")]
+fn load_vaults() -> Result<Vec<VaultLocked>> {
+    let data_dir = dirs::data_dir().context("Could not find data directory")?;
+    let vaults_dir = data_dir.join(APP_ID);
+
+    let mut vaults = Vec::new();
+    if !vaults_dir.exists() {
+        return Ok(vaults);
+    }
+
+    for entry in std::fs::read_dir(&vaults_dir)? {
+        let entry = entry?;
+        let vault_path = entry.path();
+
+        let Some(extension) = vault_path.extension() else {
+            continue;
+        };
+
+        if extension != OsStr::new("barn") {
+            continue;
+        }
+
+        let vault = VaultLocked::read_from_disk(&vault_path)?;
+        vaults.push(vault);
+    }
+
+    Ok(vaults)
+}
+
+/// Returns the unlocked vault
+#[cfg(not(target_arch = "wasm32"))]
+async fn try_unlock_vault(vault_uuid: String, password: String) -> Option<LogInProps> {
+    let data_dir = dirs::data_dir()
+        .context("Could not find data directory")
+        .ok()?;
+    let vaults_dir = data_dir.join(APP_ID);
+    let vault_path = vaults_dir.join(&format!("{}.barn", vault_uuid));
+    let locked_vault = VaultLocked::async_read_from_disk(&vault_path).await.ok()?;
+    let vault_key = *locked_vault.derive_key(&password).ok()?;
+    // Unlock the vault in a separate thread so the UI does not freeze
+    let unlocked_vault = tokio::task::spawn_blocking(move || locked_vault.unlock(&password))
+        .await
+        .ok()?
+        .ok()?;
+
+    Some(LogInProps {
+        unlocked_vault,
+        vault_key,
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+fn try_unlock_vault(vault_uuid: String, password: String) -> Option<LogInProps> {
+    let data_dir = dirs::data_dir()
+        .context("Could not find data directory")
+        .ok()?;
+    let vaults_dir = data_dir.join(APP_ID);
+    let vault_path = vaults_dir.join(&format!("{}.barn", vault_uuid));
+    let locked_vault = VaultLocked::read_from_disk(&vault_path).ok()?;
+    let vault_key = *locked_vault.derive_key(&password).ok()?;
+    let unlocked_vault = locked_vault.unlock(&password).ok()?;
+
+    Some(LogInProps {
+        unlocked_vault,
+        vault_key,
+    })
+}
+
 #[component]
-pub fn Login(on_login: EventHandler<()>, on_create: EventHandler<()>) -> Element {
+pub fn Login(
+    on_login: EventHandler<(VaultUnlocked, [u8; 32])>,
+    on_create: EventHandler<()>,
+) -> Element {
     let mut password = use_signal(String::new);
     let mut show_password = use_signal(|| false);
-
-    // TODO: real vaults from kuhkey_core (VaultHeader::get_name / get_id)
-    let vaults = vec![
-        SelectOption {
-            label: "personal".to_string(),
-            value: "3f6c2a8e-1b4d-4c9a-9e2f-7d5b8a1c0e42".to_string(),
-        },
-        SelectOption {
-            label: "work".to_string(),
-            value: "a91d7e40-5c2b-4f8e-b3a6-2e9c4d7f1b05".to_string(),
-        },
-    ];
-
     let mut vault = use_signal(String::new); // uuid of the selected vault
+    let mut unlocking_vault = use_signal(|| false);
+    let vaults_resource = use_resource(move || async move {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            load_vaults().await
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            load_vaults()
+        }
+    });
+
+    let mut vaults: Vec<SelectOption> = Vec::new();
+    let mut select_placeholder = "Select vault";
+
+    match &*vaults_resource.read() {
+        None => {
+            select_placeholder = "Loading vaults...";
+        }
+        Some(Err(_)) => {
+            select_placeholder = "Error loading vaults";
+        }
+        Some(Ok(loaded_vaults)) => {
+            vaults.extend(loaded_vaults.iter().map(|v| SelectOption {
+                label: v.get_name().to_string(),
+                value: v.get_id().to_string(),
+            }));
+        }
+    }
 
     rsx! {
         div { class: "min-h-screen bg-cow-spots text-brand-white flex flex-col items-center justify-center gap-6 p-5",
@@ -47,10 +173,39 @@ pub fn Login(on_login: EventHandler<()>, on_create: EventHandler<()>) -> Element
             form {
                 // light-only: the card is still white in dark mode, so the dropdown stays light too
                 class: "light-only flex w-[300px] flex-col items-start gap-3.5 bg-brand-white text-brand-ink shadow-card p-6 rounded-[20px]",
+                // Pressing the "unlock" button
                 onsubmit: move |evt| {
                     evt.prevent_default();
-                    //TODO: kuhkey_core
-                    on_login.call(());
+                    if unlocking_vault() {
+                        return;
+                    }
+
+                    unlocking_vault.set(true);
+                    let vault_uuid = vault.read().clone();
+                    let password = password.read().clone();
+
+                    if password.is_empty() || vault_uuid.is_empty() {
+                      unlocking_vault.set(false);
+                      return;
+                    }
+
+                    spawn(async move {
+                        #[cfg(not(target_arch = "wasm32"))]
+                        let unlocked_result = try_unlock_vault(vault_uuid, password).await;
+
+                        #[cfg(target_arch = "wasm32")]
+                        let unlocked_result = try_unlock_vault(vault_uuid, password);
+
+                        unlocking_vault.set(false);
+
+                        if let Some(props) = unlocked_result {
+                            let vault = props.unlocked_vault;
+                            let key = props.vault_key;
+                            on_login.call((vault, key));
+                        } else {
+                            info!("Vault password did not match!");
+                        }
+                    });
                 },
 
                 //title
@@ -59,13 +214,13 @@ pub fn Login(on_login: EventHandler<()>, on_create: EventHandler<()>) -> Element
                     p { class: "text-xs text-neutral-600", "Unlock a vault to see your passwords." }
                 }
 
-                //vault
+                // vault
                 div { class: "flex w-full flex-col gap-1.5",
                     FieldLable { text: "Vault" }
                     VaultSelect {
                         value: "{vault}",
-                        vaults: vaults.clone(),
-                        placeholder: "Select vault",
+                        vaults: vaults,
+                        placeholder: select_placeholder,
                         onchange: move |id: String| vault.set(id),
                         on_create: move |_| on_create.call(()),
                         on_open_file: move |_| {
@@ -95,8 +250,12 @@ pub fn Login(on_login: EventHandler<()>, on_create: EventHandler<()>) -> Element
                 }
 
                 button {
-                    class: "flex h-[42px] w-full justify-center items-center bg-brand-udder-pink hover:bg-brand-udder-pink-hover text-brand-ink font-semibold rounded-xl cursor-pointer",
+                    class: "flex h-[42px] w-full justify-center items-center gap-2 bg-brand-udder-pink hover:bg-brand-udder-pink-hover text-brand-ink font-semibold rounded-xl cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed",
                     r#type: "submit",
+                    disabled: unlocking_vault(),
+                    if unlocking_vault() {
+                        SpinnerIcon {}
+                    }
                     "Unlock"
                 }
             }
