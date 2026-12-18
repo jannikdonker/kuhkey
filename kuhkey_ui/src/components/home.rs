@@ -98,7 +98,11 @@ pub fn Home(
         div { class: "light-only h-screen flex flex-col bg-brand-white text-brand-ink",
             Header {
                 vault: &vault_name,
-                on_lock: move |_| on_logout.call(()),
+                on_lock: move |_| {
+                    // Lock the vault by dropping it
+                    vault_session.set(None);
+                    on_logout.call(())
+                },
             }
 
             //body: sidebar & detail view
