@@ -41,7 +41,11 @@ async fn load_vaults() -> Result<Vec<VaultLocked>> {
             continue;
         }
 
-        let vault = VaultLocked::async_read_from_disk(&vault_path).await?;
+        let Ok(vault) = VaultLocked::async_read_from_disk(&vault_path).await else {
+            // Once we have the ui for error reporting we can display that here
+            info!("Invalid vault read: `{vault_path:?}`");
+            continue;
+        };
         vaults.push(vault);
     }
 
