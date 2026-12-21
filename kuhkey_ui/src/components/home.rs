@@ -6,6 +6,7 @@ use super::settings::Settings;
 use crate::images::MARK;
 use crate::shared::{Button, GeneratorIcon, PlusIcon, SearchIcon};
 use dioxus::prelude::*;
+use kuhkey_core::generator::{PassphraseOptions, PasswordOptions, UsernameOptions};
 use kuhkey_core::{Entry, VaultUnlocked};
 
 fn copy_to_clipboard(_text: &str) {
@@ -117,8 +118,8 @@ pub fn Home(
         };
     }
 
-    let count = entries().len();
-    let is_empty = entries().is_empty();
+    let count = vault_entries.len();
+    let is_empty = vault_entries.is_empty();
 
     rsx! {
         div { class: "light-only h-screen flex flex-col bg-brand-white text-brand-ink",
@@ -126,7 +127,7 @@ pub fn Home(
 
                 vault: &vault_name,
                 on_settings: move |_| show_settings.set(true),
-                on_generator: move |_| show_generator.set(true)
+                on_generator: move |_| show_generator.set(true),
                 on_lock: move |_| {
                     // Lock the vault by dropping it
                     vault_session.set(None);
