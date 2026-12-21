@@ -98,7 +98,7 @@ pub fn Home(
             Settings { on_back: move |_| show_settings.set(false) }
         };
     }
-  
+
     let count = vault_entries.len();
     let is_empty = vault_entries.is_empty();
 
