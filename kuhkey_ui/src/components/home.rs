@@ -1,10 +1,12 @@
 use super::edit_add::EditAdd;
 use super::entry_logo::EntryLogo;
+use super::generator_settings::{GeneratorSettings, SettingsKind};
 use super::header::Header;
 use crate::images::MARK;
 use crate::shared::{Button, GeneratorIcon, PlusIcon, SearchIcon};
 use dioxus::prelude::*;
 use kuhkey_core::Entry;
+use kuhkey_core::generator::{PassphraseOptions, PasswordOptions, UsernameOptions};
 
 // TODO: replace with entries from kuhkey_core::open_vault
 fn mock_entries() -> Vec<Entry> {
@@ -120,6 +122,11 @@ pub fn Home(on_logout: EventHandler<()>) -> Element {
     let mut selected = use_signal(|| 0usize);
     let mut show_password = use_signal(|| false);
     let mut editing = use_signal(|| None::<Entry>);
+    let mut show_generator = use_signal(|| false);
+    let password_options = use_signal(PasswordOptions::default);
+    let username_options = use_signal(UsernameOptions::default);
+    let passphrase_options = use_signal(PassphraseOptions::default);
+    let gen_mode = use_signal(|| SettingsKind::Password);
 
     let query = search().to_lowercase();
     let filtered: Vec<(usize, Entry)> = entries()
@@ -161,6 +168,18 @@ pub fn Home(on_logout: EventHandler<()>) -> Element {
         };
     }
 
+    if show_generator() {
+        return rsx! {
+            GeneratorSettings {
+                kind: gen_mode(),
+                password_options, username_options, passphrase_options,
+                mode: gen_mode,
+                home_gen: true,
+                on_back: move |_| show_generator.set(false),
+            }
+        };
+    }
+
     // TODO: real vault name from kuhkey_core
     let vault_name = "Personal".to_string();
     let count = entries().len();
@@ -171,6 +190,7 @@ pub fn Home(on_logout: EventHandler<()>) -> Element {
             Header {
                 vault: vault_name.clone(),
                 on_lock: move |_| on_logout.call(()),
+                on_generator: move |_| show_generator.set(true)
             }
 
             //body: sidebar & detail view
@@ -266,8 +286,8 @@ pub fn Home(on_logout: EventHandler<()>) -> Element {
                                     PlusIcon {}
                                     "Add first login"
                                 }
-                                //TODO: open the generator
                                 button { class: "flex h-[38px] items-center justify-center gap-1.5 px-3.5 rounded-xl border border-neutral-500 bg-brand-white hover:bg-neutral-100 text-[13px] font-semibold cursor-pointer",
+                                    onclick: move |_| show_generator.set(true),
                                     GeneratorIcon {}
                                     "Generate password"
                                 }

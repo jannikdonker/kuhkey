@@ -17,7 +17,7 @@ fn toggle_theme() {
 
 // top bar when a vault is unlocked
 #[component]
-pub fn Header(vault: String, on_lock: EventHandler<()>) -> Element {
+pub fn Header(vault: String, on_lock: EventHandler<()>, on_generator: EventHandler<()>) -> Element {
     rsx! {
         header { class: "flex h-14 shrink-0 items-center gap-2 border-b border-neutral-300 bg-brand-white pl-4 pr-3",
             //logo & name
@@ -49,8 +49,8 @@ pub fn Header(vault: String, on_lock: EventHandler<()>) -> Element {
                 span { class: "text-neutral-600", ChevronDownIcon {} }
             }
 
-            //TODO: open the generator
-            IconButton { title: "Generator", GeneratorIcon {} }
+            //open the generator
+            IconButton { title: "Generator", onclick: move |_| on_generator.call(()), GeneratorIcon {} }
 
             //for now the settings button switches light / dark mode
             IconButton { title: "Light / dark mode", onclick: move |_| toggle_theme(), SettingsIcon {} }

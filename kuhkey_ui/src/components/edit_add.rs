@@ -20,8 +20,8 @@ pub fn EditAdd(entry: Entry, on_save: EventHandler<Entry>, on_cancel: EventHandl
     let mut password_error = use_signal(|| None::<String>);
     let passphrase_options = use_signal(PassphraseOptions::default);
     let mut passphrase_error = use_signal(|| None::<String>);
-    let password_mode = use_signal(|| SettingsKind::Password);
-    let mode_error = match password_mode() {
+    let mode = use_signal(|| SettingsKind::Password);
+    let mode_error = match mode() {
         SettingsKind::Passphrase => passphrase_error(),
         _ => password_error(),
     };
@@ -36,7 +36,7 @@ pub fn EditAdd(entry: Entry, on_save: EventHandler<Entry>, on_cancel: EventHandl
                 password_options,
                 username_options,
                 passphrase_options,
-                password_mode,
+                mode,
                 on_back: move |_| settings.set(None),
             }
         };
@@ -49,7 +49,7 @@ pub fn EditAdd(entry: Entry, on_save: EventHandler<Entry>, on_cancel: EventHandl
                 input { class: input_class, placeholder: "Name", value: "{name}", oninput: move |e| name.set(e.value()) }
                 input { class: input_class, placeholder: "URL", value: "{url}", oninput: move |e| url.set(e.value()) }
                 div { class: "relative",
-                    input { class: "{input_class} pr-24", placeholder: "Username", value: "{username}", oninput: move |e| username.set(e.value()) }
+                    input { class: "{input_class} pr-48", placeholder: "Username", value: "{username}", oninput: move |e| username.set(e.value()) }
                     div { class: "absolute right-2 top-1/2 -translate-y-1/2 flex gap-3",
                         button {
                             class: "px-2 py-1 text-sm border border-line rounded bg-page hover:border-brand-udder-pink-hover cursor-pointer",
@@ -69,9 +69,9 @@ pub fn EditAdd(entry: Entry, on_save: EventHandler<Entry>, on_cancel: EventHandl
                             "Settings"
                         }
                     }
-                    if let Some(msg) = username_error() {
+                }
+                if let Some(msg) = username_error() {
                         p { class: "mt-1 text-sm text-error", "{msg}" }
-                    }
                 }
                 div { class: "relative",
                     input { class: "{input_class} pr-48", placeholder: "Password", value: "{password}", oninput: move |e| password.set(e.value()) }
@@ -79,7 +79,7 @@ pub fn EditAdd(entry: Entry, on_save: EventHandler<Entry>, on_cancel: EventHandl
                         button {
                             class: "px-2 py-1 text-sm border border-line rounded bg-page hover:border-brand-udder-pink-hover cursor-pointer",
                             onclick: move |_| {
-                                match password_mode() {
+                                match mode() {
                                     SettingsKind::Passphrase => match generate_passphrase(&passphrase_options()) {
                                         Ok(p) => { password.set(p); passphrase_error.set(None); }
                                         Err(e) => passphrase_error.set(Some(e.to_string())),
@@ -95,7 +95,7 @@ pub fn EditAdd(entry: Entry, on_save: EventHandler<Entry>, on_cancel: EventHandl
                         button {
                             class: "px-2 py-1 text-sm border border-line rounded bg-page hover:border-brand-udder-pink-hover cursor-pointer",
                             onclick: move |_| {
-                                settings.set(Some(password_mode()))
+                                settings.set(Some(mode()))
                             },
                             "Settings"
                         }
