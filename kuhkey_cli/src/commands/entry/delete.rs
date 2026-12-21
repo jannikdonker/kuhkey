@@ -10,7 +10,7 @@ pub struct DeleteArgs {
     /// Name or ID of entry
     pub entry: String,
 
-    ///Skip confimation
+    /// Skip confirmation
     #[arg(short, long)]
     pub force: bool,
 }
