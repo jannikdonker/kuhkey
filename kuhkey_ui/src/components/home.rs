@@ -1,6 +1,7 @@
 use super::edit_add::EditAdd;
 use super::entry_logo::EntryLogo;
 use super::header::Header;
+use super::settings::Settings;
 use crate::images::MARK;
 use crate::shared::{Button, GeneratorIcon, PlusIcon, SearchIcon};
 use dioxus::prelude::*;
@@ -56,6 +57,7 @@ pub fn Home(
     let mut selected = use_signal(|| 0usize);
     let mut show_password = use_signal(|| false);
     let mut editing = use_signal(|| None::<Entry>);
+    let mut show_settings = use_signal(|| false);
 
     let query = search().to_lowercase();
     let filtered: Vec<(usize, Entry)> = vault_entries
@@ -91,13 +93,21 @@ pub fn Home(
         };
     }
 
+    if show_settings() {
+        return rsx! {
+            Settings { on_back: move |_| show_settings.set(false) }
+        };
+    }
+
     let count = vault_entries.len();
     let is_empty = vault_entries.is_empty();
 
     rsx! {
         div { class: "light-only h-screen flex flex-col bg-brand-white text-brand-ink",
             Header {
+
                 vault: &vault_name,
+                on_settings: move |_| show_settings.set(true),
                 on_lock: move |_| {
                     // Lock the vault by dropping it
                     vault_session.set(None);
