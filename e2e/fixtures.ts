@@ -2,6 +2,7 @@ import { test as base, expect, chromium, type Page } from "@playwright/test";
 import { spawn } from "node:child_process";
 import fs from "node:fs";
 import path from "node:path";
+import ffmpegPath from "ffmpeg-static";
 
 // app built with dx, so css + images are there
 const APP =
@@ -24,6 +25,69 @@ async function cdpIsUp(): Promise<boolean> {
 // video makes tests ~10x slower, so only on CI or with VIDEO=1
 const recordVideo = !!process.env.CI || !!process.env.VIDEO;
 
+// second video of the whole screen, for debugging: windows / dialogs outside the webview,
+// or what was on screen when the app never came up. on CI or with SCREEN_VIDEO=1 (records your whole desktop!)
+// ffmpeg can only grab the screen like this on windows
+const recordScreen = process.platform === "win32" && (!!process.env.CI || !!process.env.SCREEN_VIDEO);
+
+// records the whole screen into an mp4, returns a function that stops it.
+// ffmpeg is from ffmpeg-static, the one playwright brings can't grab the screen
+async function startScreenRecording(file: string): Promise<() => Promise<boolean>> {
+  if (!ffmpegPath) {
+    console.warn("no ffmpeg for this platform, no screen video");
+    return async () => false;
+  }
+
+  const ffmpeg = spawn(ffmpegPath, [
+    "-hide_banner", "-loglevel", "error",
+    "-f", "gdigrab", "-framerate", "10", "-i", "desktop",
+    // h264 needs an even width + height
+    "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2",
+    "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p",
+    // written to disk in 2s parts, so the video still plays if ffmpeg gets killed
+    "-tune", "zerolatency", "-g", "20", "-movflags", "frag_keyframe+empty_moov", "-flush_packets", "1",
+    "-y", file,
+  ], { stdio: ["pipe", "ignore", "pipe"] });
+
+  let errors = "";
+  ffmpeg.stderr.on("data", (chunk) => (errors += chunk));
+  // writing "q" when ffmpeg is already gone would crash the test run
+  ffmpeg.stdin.on("error", () => {});
+  let exited = false;
+  const exit = new Promise<void>((done) => {
+    ffmpeg.on("exit", () => done());
+    // ffmpeg didnt start at all, error comes instead of exit
+    ffmpeg.on("error", (err) => {
+      errors += err.message;
+      done();
+    });
+  }).then(() => (exited = true));
+
+  // wait till ffmpeg wrote the first frame, else the app start is missing in the video
+  const start = Date.now();
+  while (!exited && Date.now() - start < 10_000 && !(fs.existsSync(file) && fs.statSync(file).size > 0)) {
+    await new Promise((done) => setTimeout(done, 100));
+  }
+
+  return async () => {
+    if (!exited) {
+      // q = stop and finish the file
+      ffmpeg.stdin.end("q");
+      const timeout = new Promise((done) => setTimeout(done, 10_000));
+      await Promise.race([exit, timeout]);
+      if (!exited) {
+        ffmpeg.kill();
+        await exit;
+      }
+    }
+    const ok = fs.existsSync(file) && fs.statSync(file).size > 0;
+    if (!ok) {
+      console.warn(`screen video failed: ${errors.trim() || "ffmpeg wrote nothing"}`);
+    }
+    return ok;
+  };
+}
+
 // a named part of a test: shows up in the report and as a caption in the video
 type Step = (title: string, body: () => Promise<void>) => Promise<void>;
 
@@ -34,8 +98,23 @@ function captionHtml(text: string): string {
     text-align: center;">${text}</div>`;
 }
 
-export const test = base.extend<{ app: Page; step: Step }>({
-  app: async ({}, use, testInfo) => {
+export const test = base.extend<{ screen: void; app: Page; step: Step }>({
+  // starts before the app and stops after the app is closed again, also when the app didnt start
+  screen: async ({}, use, testInfo) => {
+    if (!recordScreen) {
+      await use(undefined);
+      return;
+    }
+    const file = testInfo.outputPath("screen.mp4");
+    const stop = await startScreenRecording(file);
+    await use(undefined);
+    if (await stop()) {
+      await testInfo.attach("screen", { path: file, contentType: "video/mp4" });
+    }
+  },
+
+  // screen is only here so it records the whole life of the app
+  app: async ({ screen }, use, testInfo) => {
     if (await cdpIsUp()) {
       throw new Error(`something already uses port ${PORT}, close the other kuhkey first`);
     }

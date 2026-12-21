@@ -158,7 +158,7 @@ jobs:
         working-directory: kuhkey_desktop
         run: dx build --platform desktop
 
-      # ffmpeg is for the videos
+      # playwright's ffmpeg is for the app video, the screen video uses ffmpeg-static from npm ci
       - name: Run e2e
         working-directory: e2e
         run: |
@@ -166,41 +166,14 @@ jobs:
           npx playwright install ffmpeg
           npx playwright test
 
-      # report with videos, screenshots + traces, also when tests failed
+      # report with videos, screenshots + traces, also when tests failed.
+      # e2e-report.yml puts it on e2e.kuhkey.de (main + failing prs)
       - name: Upload report
         uses: actions/upload-artifact@v4
         if: ${{ !cancelled() }}
         with:
           name: e2e-report
           path: e2e/playwright-report
-
-  e2e-report:
-    name: Publish e2e report
-    needs: e2e
-    # only after a merge on main, and also when e2e failed (thats when you need it)
-    if: ${{ !cancelled() && needs.e2e.result != 'skipped' && github.event_name == 'push' }}
-    runs-on: ubuntu-latest
-    permissions:
-      pages: write
-      id-token: write
-    environment:
-      name: github-pages
-      url: ${{ steps.deploy.outputs.page_url }}
-    steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: e2e-report
-          path: report
-
-      - uses: actions/upload-pages-artifact@v3
-        with:
-          path: report
-
-      - id: deploy
-        uses: actions/deploy-pages@v4
-
-      - name: Link in the run summary
-        run: echo "### 🎭 E2E report → ${{ steps.deploy.outputs.page_url }}" >> "$GITHUB_STEP_SUMMARY"
 
   audit:
     name: Security audit

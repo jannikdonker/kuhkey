@@ -1,0 +1,78 @@
+name: E2E report
+
+# puts the playwright reports of the Rust workflow on github pages (e2e.kuhkey.de):
+# main's report at the root, and for every open pr whose e2e failed its report under /pr-<number>/.
+# runs on main after the Rust run, because only main may deploy to pages.
+# the logic is in .github/scripts/e2e-report.sh
+on:
+  workflow_run:
+    workflows: [Rust]
+    types: [completed]
+  # build the site again by hand
+  workflow_dispatch:
+
+jobs:
+  check:
+    name: Check if the site changes
+    # a fork pr could put anything into its report, so only runs from this repo
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.head_repository.full_name == github.repository
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read # artifacts + jobs of the Rust runs
+      contents: read # checkout
+      pull-requests: read # the pr of the run + its report comment
+    outputs:
+      publish: ${{ steps.check.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_EVENT: ${{ github.event.workflow_run.event || github.event_name }}
+          RUN_BRANCH: ${{ github.event.workflow_run.head_branch }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: bash .github/scripts/e2e-report.sh check
+
+  publish:
+    name: Publish
+    needs: check
+    if: needs.check.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    # one deploy at a time. every deploy builds the whole site again, so a skipped one loses nothing
+    concurrency:
+      group: e2e-report
+    permissions:
+      actions: read # download the reports
+      contents: read # checkout
+      pages: write # deploy
+      id-token: write # deploy
+      pull-requests: write # comment the report link
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+
+      - name: Build site
+        run: bash .github/scripts/e2e-report.sh site site
+
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+      - id: deploy
+        uses: actions/deploy-pages@v4
+
+      - name: Links in the summary + prs
+        env:
+          SITE_URL: ${{ steps.deploy.outputs.page_url }}
+        run: bash .github/scripts/e2e-report.sh links
