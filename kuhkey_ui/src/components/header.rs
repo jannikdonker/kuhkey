@@ -4,7 +4,12 @@ use dioxus::prelude::*;
 
 // top bar when a vault is unlocked
 #[component]
-pub fn Header(vault: String, on_settings: EventHandler<()>, on_generator: EventHandler<()>, on_lock: EventHandler<()>) -> Element {
+pub fn Header(
+    vault: String,
+    on_settings: EventHandler<()>,
+    on_generator: EventHandler<()>,
+    on_lock: EventHandler<()>,
+) -> Element {
     rsx! {
         header { class: "flex h-14 shrink-0 items-center gap-2 border-b border-neutral-300 bg-brand-white pl-4 pr-3",
             //logo & name

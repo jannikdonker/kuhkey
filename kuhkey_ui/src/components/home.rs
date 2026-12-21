@@ -110,7 +110,7 @@ pub fn Home(
             }
         };
     }
-    
+
     if show_settings() {
         return rsx! {
             Settings { on_back: move |_| show_settings.set(false) }
