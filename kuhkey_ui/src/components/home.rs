@@ -1,6 +1,7 @@
 use super::edit_add::EditAdd;
 use super::entry_logo::EntryLogo;
 use super::header::Header;
+use super::settings::Settings;
 use crate::images::MARK;
 use crate::shared::{Button, GeneratorIcon, PlusIcon, SearchIcon};
 use dioxus::prelude::*;
@@ -120,6 +121,7 @@ pub fn Home(on_logout: EventHandler<()>) -> Element {
     let mut selected = use_signal(|| 0usize);
     let mut show_password = use_signal(|| false);
     let mut editing = use_signal(|| None::<Entry>);
+    let mut show_settings = use_signal(|| false);
 
     let query = search().to_lowercase();
     let filtered: Vec<(usize, Entry)> = entries()
@@ -161,6 +163,12 @@ pub fn Home(on_logout: EventHandler<()>) -> Element {
         };
     }
 
+    if show_settings() {
+        return rsx! {
+            Settings { on_back: move |_| show_settings.set(false) }
+        };
+    }
+
     // TODO: real vault name from kuhkey_core
     let vault_name = "Personal".to_string();
     let count = entries().len();
@@ -170,6 +178,7 @@ pub fn Home(on_logout: EventHandler<()>) -> Element {
         div { class: "light-only h-screen flex flex-col bg-brand-white text-brand-ink",
             Header {
                 vault: vault_name.clone(),
+                on_settings: move |_| show_settings.set(true),
                 on_lock: move |_| on_logout.call(()),
             }
 

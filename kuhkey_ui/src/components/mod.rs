@@ -5,3 +5,4 @@ pub mod generator_settings;
 pub mod header;
 pub mod home;
 pub mod login;
+pub mod settings;

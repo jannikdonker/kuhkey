@@ -37,7 +37,7 @@
   --radius-box: 8px;
 }
 
-/* dark mode: follows the system setting, unless the settings button (header.rs) put data-theme="light"/"dark" on <html>
+/* dark mode: follows the system setting, unless the settings button (setting.rs) put data-theme="light"/"dark" on <html>
    tailwind's dark: uses this too */
 @custom-variant dark {
   &:where([data-theme="dark"], [data-theme="dark"] *) {
