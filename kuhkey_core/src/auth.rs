@@ -13,7 +13,7 @@ impl RawBearerToken {
         RawBearerToken(from.into())
     }
 
-    /// Generates a 32 byte bsae64 encoded bearer token
+    /// Generates a 32 byte base64 encoded bearer token
     pub fn generate() -> anyhow::Result<Self> {
         let mut random_bytes = generate_random_seed()?;
         let raw_token = URL_SAFE_NO_PAD.encode(random_bytes);

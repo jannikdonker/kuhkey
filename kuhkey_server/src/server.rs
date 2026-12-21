@@ -194,6 +194,16 @@ async fn db_create_user(
     }
 }
 
+/// GET /api/v1/is_auth_token_valid
+async fn db_is_auth_token_valid(_auth: AuthUser) -> Result<StatusCode, StatusCode> {
+    //  Since axum runs the authentication logic on every request, that means that
+    //
+    // if we get here our token is still valid
+    //
+    // Very simple, yet useful function
+    Ok(StatusCode::OK)
+}
+
 /// GET /api/v1/get_user
 async fn db_get_user(
     auth: AuthUser,
@@ -509,6 +519,10 @@ fn app(conn: Connection) -> Router {
             axum::routing::post(db_create_tables),
         )
         .route("/api/v1/create_user", axum::routing::post(db_create_user))
+        .route(
+            "/api/v1/is_auth_token_valid",
+            axum::routing::get(db_is_auth_token_valid),
+        )
         .route("/api/v1/get_user", axum::routing::get(db_get_user))
         .route(
             "/api/v1/get_user_vault_with_id",
