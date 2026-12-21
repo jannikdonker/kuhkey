@@ -7,3 +7,11 @@ edition = "2024"
 kuhkey_core = { path = "../kuhkey_core" }
 dioxus = { version = "0.7" }
 psl = "2"
+dirs = "7.0.0"
+
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+tokio = { version = "1.54.1", features = ["rt", "fs", "io-util", "rt-multi-thread"] }
+
+# Wasm builds need a source of randomness
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+uuid = { version = "1.29.3", features = ["js"] }

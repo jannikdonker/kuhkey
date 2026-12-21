@@ -1,4 +1,4 @@
-use crate::shared::{BackIcon, Button, Select, SelectOption};
+use crate::shared::{BackIcon, Button, Checkbox, Select, SelectOption};
 use dioxus::prelude::*;
 use kuhkey_core::generator::{
     MAXIMUM_PASSPHRASE_WORD_COUNT, MAXIMUM_PASSWORD_LENGTH, MAXIMUM_USERNAME_DIGITS,
@@ -35,21 +35,6 @@ fn NumberField(
                     }
                 },
             }
-        }
-    }
-}
-
-#[component]
-fn Checkbox(text: String, value: bool, on_change: EventHandler<bool>) -> Element {
-    rsx! {
-        label { class: "flex items-center gap-2 cursor-pointer",
-            input {
-                class: "accent-brand-udder-pink-hover",
-                r#type: "checkbox",
-                checked: value,
-                onchange: move |e| on_change.call(e.checked()),
-            }
-            "{text}"
         }
     }
 }

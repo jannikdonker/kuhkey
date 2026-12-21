@@ -1,6 +1,7 @@
 // shared components
 pub mod back_icon;
 pub mod button;
+pub mod checkbox;
 pub mod checkmark_icon;
 pub mod chevron_down_icon;
 pub mod external_link_icon;
@@ -14,10 +15,12 @@ pub mod plus_icon;
 pub mod search_icon;
 pub mod select;
 pub mod settings_icon;
+pub mod spinner_icon;
 pub mod vault_select;
 
 pub use back_icon::BackIcon;
 pub use button::Button;
+pub use checkbox::Checkbox;
 pub use checkmark_icon::CheckIcon;
 pub use chevron_down_icon::ChevronDownIcon;
 pub use external_link_icon::ExternalLinkIcon;
@@ -31,4 +34,5 @@ pub use plus_icon::PlusIcon;
 pub use search_icon::SearchIcon;
 pub use select::{Select, SelectOption};
 pub use settings_icon::SettingsIcon;
+pub use spinner_icon::SpinnerIcon;
 pub use vault_select::VaultSelect;
