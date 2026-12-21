@@ -1,3 +1,7 @@
 @import "tailwindcss";
 @import "../kuhkey_ui/assets/theme.css";
 @source "../kuhkey_ui/src/**/*.rs";
+
+html {
+  overscroll-behavior: none;
+}
