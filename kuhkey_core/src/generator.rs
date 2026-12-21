@@ -15,6 +15,10 @@ pub const SYMBOLS: &[u8] = b"!@#$%^&*()-_=+[]{};:,.<>/?~";
 /// Characters that are easy to mix up when read off a screen or typed by hand.
 pub const LOOKALIKES: &[u8] = b"0Oo1Il";
 pub const MAXIMUM_PASSWORD_LENGTH: usize = 256;
+pub const MAXIMUM_USERNAME_WORD_COUNT: usize = 4;
+pub const MAXIMUM_USERNAME_LENGTH: usize = 64;
+pub const MAXIMUM_USERNAME_DIGITS: usize = 8;
+pub const MAXIMUM_PASSPHRASE_WORD_COUNT: usize = 16;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PasswordOptions {
@@ -213,6 +217,15 @@ pub fn generate_username(opts: &UsernameOptions) -> Result<String> {
     if opts.word_count < 1 {
         bail!("word_count must be higher or equal 1")
     }
+    if opts.word_count > MAXIMUM_USERNAME_WORD_COUNT {
+        bail!("username can have at most {MAXIMUM_USERNAME_WORD_COUNT} words")
+    }
+    if opts.max_length > MAXIMUM_USERNAME_LENGTH {
+        bail!("username length can be at most {MAXIMUM_USERNAME_LENGTH}")
+    }
+    if opts.numbers && opts.numbers_len > MAXIMUM_USERNAME_DIGITS {
+        bail!("username can have at most {MAXIMUM_USERNAME_DIGITS} digits")
+    }
 
     let mut budget = opts.max_length;
     if opts.numbers {
@@ -299,6 +312,10 @@ pub fn generate_passphrase(opts: &PassphraseOptions) -> Result<String> {
     if opts.word_count < 1 {
         bail!("word_count must be higher or equal 1")
     }
+    if opts.word_count > MAXIMUM_PASSPHRASE_WORD_COUNT {
+        bail!("passphrase can have at most {MAXIMUM_PASSPHRASE_WORD_COUNT} words")
+    }
+
     let mut words: Vec<String> = (0..opts.word_count)
         .map(|_| apply_case(pick_word(PASSPHRASE_MAX_WORD_LENGTH), opts.case))
         .collect();
@@ -314,10 +331,10 @@ pub fn generate_passphrase(opts: &PassphraseOptions) -> Result<String> {
 #[cfg(test)]
 mod tests {
     use crate::generator::{
-        LOOKALIKES, LOWERCASE, NUMBERS, PASSPHRASE_MAX_WORD_LENGTH, PassphraseOptions,
-        PasswordOptions, SYMBOLS, UPPERCASE, USERNAME_SEPARATOR, UsernameOptions, WordCase,
-        generate_passphrase, generate_password, generate_random_seed, generate_username,
-        password_has_reqs, random_numbers,
+        LOOKALIKES, LOWERCASE, MAXIMUM_PASSPHRASE_WORD_COUNT, NUMBERS, PASSPHRASE_MAX_WORD_LENGTH,
+        PassphraseOptions, PasswordOptions, SYMBOLS, UPPERCASE, USERNAME_SEPARATOR,
+        UsernameOptions, WordCase, generate_passphrase, generate_password, generate_random_seed,
+        generate_username, password_has_reqs, random_numbers,
     };
 
     // gen is random, so run each check a bunch of times
@@ -669,7 +686,7 @@ mod tests {
 
     #[test]
     fn passphrase_has_requested_word_count() {
-        for word_count in [1, 2, 3, 8, 50] {
+        for word_count in [1, 2, 3, 8, MAXIMUM_PASSPHRASE_WORD_COUNT] {
             let opts = spaced(word_count, WordCase::Lower, false);
             let phrase = generate_passphrase(&opts).unwrap();
             assert_eq!(

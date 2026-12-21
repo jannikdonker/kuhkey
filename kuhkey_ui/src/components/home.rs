@@ -1,10 +1,12 @@
 use super::edit_add::EditAdd;
 use super::entry_logo::EntryLogo;
+use super::generator_settings::{GeneratorSettings, SettingsKind};
 use super::header::Header;
 use super::settings::Settings;
 use crate::images::MARK;
 use crate::shared::{Button, GeneratorIcon, PlusIcon, SearchIcon};
 use dioxus::prelude::*;
+use kuhkey_core::generator::{PassphraseOptions, PasswordOptions, UsernameOptions};
 use kuhkey_core::{Entry, VaultUnlocked};
 
 fn copy_to_clipboard(_text: &str) {
@@ -57,6 +59,11 @@ pub fn Home(
     let mut selected = use_signal(|| 0usize);
     let mut show_password = use_signal(|| false);
     let mut editing = use_signal(|| None::<Entry>);
+    let mut show_generator = use_signal(|| false);
+    let password_options = use_signal(PasswordOptions::default);
+    let username_options = use_signal(UsernameOptions::default);
+    let passphrase_options = use_signal(PassphraseOptions::default);
+    let gen_mode = use_signal(|| SettingsKind::Password);
     let mut show_settings = use_signal(|| false);
 
     let query = search().to_lowercase();
@@ -93,6 +100,18 @@ pub fn Home(
         };
     }
 
+    if show_generator() {
+        return rsx! {
+            GeneratorSettings {
+                kind: gen_mode(),
+                password_options, username_options, passphrase_options,
+                mode: gen_mode,
+                home_gen: true,
+                on_back: move |_| show_generator.set(false),
+            }
+        };
+    }
+
     if show_settings() {
         return rsx! {
             Settings { on_back: move |_| show_settings.set(false) }
@@ -108,6 +127,7 @@ pub fn Home(
 
                 vault: &vault_name,
                 on_settings: move |_| show_settings.set(true),
+                on_generator: move |_| show_generator.set(true),
                 on_lock: move |_| {
                     // Lock the vault by dropping it
                     vault_session.set(None);
@@ -208,8 +228,8 @@ pub fn Home(
                                     PlusIcon {}
                                     "Add first login"
                                 }
-                                //TODO: open the generator
                                 button { class: "flex h-[38px] items-center justify-center gap-1.5 px-3.5 rounded-xl border border-neutral-500 bg-brand-white hover:bg-neutral-100 text-[13px] font-semibold cursor-pointer",
+                                    onclick: move |_| show_generator.set(true),
                                     GeneratorIcon {}
                                     "Generate password"
                                 }

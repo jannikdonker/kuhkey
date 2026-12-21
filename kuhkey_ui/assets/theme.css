@@ -112,3 +112,11 @@ input[type="password"]::-ms-reveal,
 input[type="password"]::-ms-clear {
   display: none;
 }
+
+/* stop the whole app from sliding out of the window */
+@layer base {
+  html {
+    overflow-x: hidden;          /* no sideways scrolling of the page */
+    overscroll-behavior: none;   /* no bounce/carry-over at the edges */
+  }
+}
