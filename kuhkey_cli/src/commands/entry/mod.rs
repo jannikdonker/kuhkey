@@ -1,4 +1,5 @@
 pub mod add;
+pub mod delete;
 pub mod edit;
 pub mod get;
 pub mod list;
@@ -8,6 +9,7 @@ use anyhow::Result;
 use clap::{Args, Subcommand};
 
 use self::add::AddArgs;
+use self::delete::DeleteArgs;
 use self::edit::EditArgs;
 use self::get::GetArgs;
 use self::list::ListArgs;
@@ -35,6 +37,9 @@ pub enum EntryCommands {
 
     /// Check how strong the password is
     Strength(StrengthArgs),
+
+    /// Delete an Entry
+    Delete(DeleteArgs),
 }
 
 impl EntryArgs {
@@ -45,6 +50,7 @@ impl EntryArgs {
             EntryCommands::Get(args) => args.run(),
             EntryCommands::Edit(args) => args.run(),
             EntryCommands::Strength(args) => args.run(),
+            EntryCommands::Delete(args) => args.run(),
         }
     }
 }
