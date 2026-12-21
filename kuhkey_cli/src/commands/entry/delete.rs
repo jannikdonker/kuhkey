@@ -9,6 +9,10 @@ use crate::commands::vault::{check_unlocked, get_unlocked_vault};
 pub struct DeleteArgs {
     /// Name or ID of entry
     pub entry: String,
+
+    ///Skip confimation
+    #[arg(short, long)]
+    pub force: bool,
 }
 
 impl DeleteArgs {
@@ -19,7 +23,7 @@ impl DeleteArgs {
         let id = *entry.get_id();
         let name = entry.get_name().to_owned();
 
-        if !confirm(&name)? {
+        if !self.force && !confirm(&name)? {
             eprintln!("Cancelled, nothing was deleted.");
             return Ok(());
         }
@@ -61,9 +65,20 @@ mod tests {
     fn cli_requires_exactly_one_entry() {
         assert!(TestCli::try_parse_from(["delete"]).is_err());
         assert!(TestCli::try_parse_from(["delete", "GitHub", "GitLab"]).is_err());
-        assert!(TestCli::try_parse_from(["delete", "GitHub", "--yes"]).is_err());
 
         let parsed = TestCli::try_parse_from(["delete", "GitHub"]).unwrap();
         assert_eq!(parsed.args.entry, "GitHub");
+        assert!(!parsed.args.force);
+    }
+
+    #[test]
+    fn cli_parses_force_flag() {
+        for flag in ["--force", "-f"] {
+            let parsed = TestCli::try_parse_from(["delete", "GitHub", flag]).unwrap();
+            assert_eq!(parsed.args.entry, "GitHub");
+            assert!(parsed.args.force);
+        }
+
+        assert!(TestCli::try_parse_from(["delete", "--force"]).is_err());
     }
 }
