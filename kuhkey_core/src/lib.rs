@@ -1360,6 +1360,38 @@ mod tests {
     }
 
     #[test]
+    fn add_entry_without_name_fails() {
+        let mut vault = VaultUnlocked::new("Personal").unwrap();
+        let entry = Entry::new("", "pw", "", "", "");
+
+        let result = vault.add_entry(entry);
+
+        assert!(result.is_err());
+        assert_eq!(vault.get_entries().len(), 0);
+    }
+
+    #[test]
+    fn add_entry_with_only_spaces_as_name_fails() {
+        let mut vault = VaultUnlocked::new("Personal").unwrap();
+        let entry = Entry::new("   ", "pw", "", "", "");
+
+        let result = vault.add_entry(entry);
+
+        assert!(result.is_err());
+        assert_eq!(vault.get_entries().len(), 0);
+    }
+
+    #[test]
+    fn set_name_without_name_keeps_old_name() {
+        let mut entry = Entry::new("GitHub", "pw", "", "", "");
+
+        let result = entry.set_name("");
+
+        assert!(result.is_err());
+        assert_eq!(entry.get_name(), "GitHub");
+    }
+
+    #[test]
     fn get_entry_finds_entry_by_id() {
         let v = unlocked_vault();
         let id = *v.entries[1].get_id();
