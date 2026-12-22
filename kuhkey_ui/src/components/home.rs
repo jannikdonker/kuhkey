@@ -27,7 +27,7 @@ fn vault_add_entry_and_update(
         // The entry does already exist, update it
         *existing = new_entry.clone();
     } else {
-        vault.add_entry(new_entry.clone());
+        vault.add_entry(new_entry.clone())?;
     }
 
     let locked = vault.lock_with_key(key)?;
