@@ -52,7 +52,7 @@ impl EditArgs {
             None
         };
 
-        self.apply(entry, new_password.as_deref().map(String::as_str));
+        self.apply(entry, new_password.as_deref().map(String::as_str))?;
         let name = entry.get_name().to_owned();
 
         vault
@@ -67,9 +67,9 @@ impl EditArgs {
         Ok(())
     }
 
-    fn apply(&self, entry: &mut Entry, password: Option<&str>) {
+    fn apply(&self, entry: &mut Entry, password: Option<&str>) -> Result<()> {
         if let Some(name) = &self.name {
-            entry.set_name(name);
+            entry.set_name(name)?;
         }
         if let Some(username) = &self.username {
             entry.set_username(username);
@@ -83,6 +83,7 @@ impl EditArgs {
         if let Some(password) = password {
             entry.set_password(password);
         }
+        Ok(())
     }
 }
 
