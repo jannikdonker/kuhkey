@@ -130,6 +130,23 @@ mod tests {
         assert!(pw_only.args.password);
         assert!(pw_only.args.name.is_none());
     }
+    #[test]
+    fn apply_with_empty_name_fails() {
+        let mut entry = Entry::new("GitHub", "pw", "octocat", "", "");
+        let args = EditArgs {
+            entry: "GitHub".into(),
+            name: Some("".into()),
+            username: Some("new_user".into()),
+            ..Default::default()
+        };
+
+        let result = args.apply(&mut entry, None);
+
+        // nothing should have changed
+        assert!(result.is_err());
+        assert_eq!(entry.get_name(), "GitHub");
+        assert_eq!(entry.get_username(), "octocat");
+    }
 
     #[test]
     fn apply_updates_only_provided_fields() {
