@@ -59,30 +59,41 @@ impl FromRequestParts<AppState> for AuthUser {
         };
 
         let raw_bearer_token = RawBearerToken::from(raw_token);
-
         let hashed_bearer_token = RawBearerToken::hash(&raw_bearer_token);
 
         let app_state = AppState::from_ref(state);
-        let user_id: Option<String> = {
-            let conn = app_state
-                .connection
-                .lock()
-                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        let conn = app_state
+            .connection
+            .lock()
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
-            conn.query_row(
-                "SELECT user_id FROM user_session
-                             WHERE token_hash = ?1 AND expires_at > datetime('now')",
+        let session: Option<(String, String)> = conn
+            .query_row(
+                "SELECT id, user_id FROM user_session
+                     WHERE token_hash = ?1
+                       AND expires_at > datetime('now')
+                       AND created_at > datetime('now', '-30 days')",
                 [&hashed_bearer_token],
-                |row| row.get(0),
+                |row| Ok((row.get(0)?, row.get(1)?)),
             )
             .optional()
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+        let Some((session_id, user_id)) = session else {
+            return Err(StatusCode::UNAUTHORIZED);
         };
 
-        match user_id {
-            Some(user_id) => Ok(AuthUser { user_id }),
-            None => Err(StatusCode::UNAUTHORIZED),
-        }
+        // Extend the token's lifetime if possible (capped at 30 days from created_at)
+        conn.execute(
+            "UPDATE user_session
+                 SET expires_at = MIN(datetime('now', '+7 days'), datetime(created_at, '+30 days'))
+                 WHERE id = ?1
+                    AND expires_at < datetime('now', '+3 days')",
+            [&session_id],
+        )
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+        Ok(AuthUser { user_id })
     }
 }
 
@@ -196,10 +207,7 @@ async fn db_create_user(
 
 /// GET /api/v1/is_auth_token_valid
 async fn db_is_auth_token_valid(_auth: AuthUser) -> Result<StatusCode, StatusCode> {
-    //  Since axum runs the authentication logic on every request, that means that
-    //
-    // if we get here our token is still valid
-    //
+    // Since axum runs the authentication logic on every request, that means that if we get here our token is still valid
     // Very simple, yet useful function
     Ok(StatusCode::OK)
 }

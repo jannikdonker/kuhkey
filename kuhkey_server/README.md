@@ -37,13 +37,28 @@ delete_user(name: String) -> Result<()>;
 is_sync_needed(username: String, vault: LockedVault) -> Result<bool>;
 sync(username: String, vault: LockedVault) -> Result<LockedVault>;
 ```
+
 # Authentication
 
-When creating an account, the server will generate a random 32 byte token. That token will be hashed and stored in the user DB.
-The raw token is sent to the client so they can store it locally.
+## Tokens
 
-Every request from now on, expects this auth token to be provided by the request.
+When an account is created, and on every subsequent login, the server generates a random 32-byte token. The server stores only a hash of the token and sends the raw token to the client, which stores it locally.
 
-Each auth token has an expiry date (also stored in the DB), which, when expired, will prompt the client to issue a new token.
+The client includes the raw token in every request. The server hashes it and validates the hash against the database.
 
-This could be done when logging into the app for example
+## Token lifetime
+
+A token is limited in two ways:
+
+| Limit | Duration | Measured from |
+|---|---|---|
+| Idle timeout | 7 days | the last request that extended the token |
+| Absolute lifetime | 30 days | token creation |
+
+Each request made with a valid token extends it:
+
+```
+expires_at = min(now + 7 days, created_at + 30 days)
+```
+
+Users who use their device at least once a week therefore stay logged in. After 30 days, the token expires regardless of activity, and the user must log in again to obtain a new one.
