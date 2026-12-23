@@ -1,8 +1,9 @@
 use std::time::Duration;
 
 mod server;
-use anyhow::anyhow;
+use anyhow::{anyhow, bail};
 use kuhkey_core::VaultLocked;
+use reqwest::StatusCode;
 use server::{UserAccount, start_server};
 
 use crate::server::{CreateUserResponse, VaultNameIdPair};
@@ -74,6 +75,24 @@ impl KuhKeyClient {
             .await?;
 
         Ok(response)
+    }
+
+    /// Check if the auth token of the user is still valid
+    ///
+    /// Returns `true` if thats the case
+    pub async fn is_auth_token_valid(&self) -> anyhow::Result<bool> {
+        let response = self
+            .client
+            .get(format!("{BASE_URL}/is_auth_token_valid"))
+            .bearer_auth(&self.auth_token)
+            .send()
+            .await?;
+
+        match response.status() {
+            StatusCode::OK => Ok(true),
+            StatusCode::UNAUTHORIZED => Ok(false),
+            status => bail!("Unexpected status code: {status}"),
+        }
     }
 
     /// Request a user
@@ -294,6 +313,7 @@ async fn main() -> anyhow::Result<()> {
         println!("[7] To delete a test account and their vaults");
         println!("[8] To delete a vault from a test account");
         println!("[9] To change the username for a test account");
+        println!("[10] To see if your auth token is still valid");
         println!("[q] to exit");
 
         // This is only here for testing so .expect() is fine
@@ -356,6 +376,15 @@ async fn main() -> anyhow::Result<()> {
                 std::io::stdin().read_line(&mut new_buffer).unwrap();
 
                 client.change_user_name(new_buffer.trim()).await?;
+            }
+            "10" => {
+                let is_valid = client.is_auth_token_valid().await?;
+
+                if is_valid {
+                    println!("My auth token is still valid, yuhuuu!");
+                } else {
+                    println!("Auth token no longer valid... sad");
+                }
             }
             "q" => break,
             _ => {
