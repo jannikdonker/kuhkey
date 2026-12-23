@@ -380,8 +380,6 @@ async fn main() -> anyhow::Result<()> {
             "10" => {
                 let is_valid = client.is_auth_token_valid().await?;
 
-                dbg!(is_valid);
-
                 if is_valid {
                     println!("My auth token is still valid, yuhuuu!");
                 } else {
