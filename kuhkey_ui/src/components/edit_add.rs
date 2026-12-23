@@ -10,6 +10,7 @@ use kuhkey_core::generator::{
 #[component]
 pub fn EditAdd(entry: Entry, on_save: EventHandler<Entry>, on_cancel: EventHandler<()>) -> Element {
     let mut name = use_signal(|| entry.get_name().to_owned());
+    let mut name_error = use_signal(|| None::<String>);
     let mut username = use_signal(|| entry.get_username().to_owned());
     let mut password = use_signal(|| entry.get_password().to_owned());
     let mut url = use_signal(|| entry.get_url().to_owned());
@@ -46,7 +47,18 @@ pub fn EditAdd(entry: Entry, on_save: EventHandler<Entry>, on_cancel: EventHandl
     rsx! {
       div { class: "min-h-screen p-4 flex flex-col gap-3 bg-page text-fg",
             div { class: "flex flex-col gap-3 w-full px-3 py-2 border border-line rounded outline-none focus:border-brand-udder-pink-hover",
-                input { class: input_class, placeholder: "Name", value: "{name}", oninput: move |e| name.set(e.value()) }
+                input {
+                    class: input_class,
+                    placeholder: "Name",
+                    value: "{name}",
+                    oninput: move |e| {
+                        name.set(e.value());
+                        name_error.set(None);
+                    },
+                }
+                if let Some(msg) = name_error() {
+                    p { class: "mt-1 text-sm text-error", "{msg}" }
+                }
                 input { class: input_class, placeholder: "URL", value: "{url}", oninput: move |e| url.set(e.value()) }
                 div { class: "relative",
                     input { class: "{input_class} pr-48", placeholder: "Username", value: "{username}", oninput: move |e| username.set(e.value()) }
@@ -111,7 +123,10 @@ pub fn EditAdd(entry: Entry, on_save: EventHandler<Entry>, on_cancel: EventHandl
                 Button {
                     onclick: move |_| {
                         let mut updated = entry.clone();
-                        updated.set_name(&name.read());
+                        if let Err(e) = updated.set_name(&name.read()) {
+                            name_error.set(Some(e.to_string()));
+                            return;
+                        }
                         updated.set_url(&url.read());
                         updated.set_username(&username.read());
                         updated.set_password(&password.read());
