@@ -125,10 +125,14 @@ impl Entry {
     }
 
     /// Replaces the entry's name, zeroizing the old value and updating `modified`.
-    pub fn set_name(&mut self, new_name: &str) {
+    pub fn set_name(&mut self, new_name: &str) -> Result<()> {
+        if new_name.trim().is_empty() {
+            bail!("entry name is missing");
+        }
         self.name.zeroize();
         self.name.push_str(new_name);
         self.modified = current_timestamp_secs();
+        Ok(())
     }
 
     /// Replaces the entry's password, zeroizing the old value and updating `modified`.
@@ -783,9 +787,13 @@ impl VaultUnlocked {
     }
 
     /// Add an entry to the unlocked vault.
-    pub fn add_entry(&mut self, entry: Entry) {
+    pub fn add_entry(&mut self, entry: Entry) -> Result<()> {
+        if entry.name.trim().is_empty() {
+            bail!("entry name is missing");
+        }
         self.entries.push(entry);
         self.header.entries_count = self.entries.len() as u32;
+        Ok(())
     }
 
     /// Remove an entry from the unlocked vault.
@@ -1349,6 +1357,38 @@ mod tests {
         v.add_entry(b);
         assert_eq!(entry_ids(&v), [a_id, b_id]);
         assert_eq!(v.get_entries()[1].get_name(), "Facebook");
+    }
+
+    #[test]
+    fn add_entry_without_name_fails() {
+        let mut vault = VaultUnlocked::new("Personal").unwrap();
+        let entry = Entry::new("", "pw", "", "", "");
+
+        let result = vault.add_entry(entry);
+
+        assert!(result.is_err());
+        assert_eq!(vault.get_entries().len(), 0);
+    }
+
+    #[test]
+    fn add_entry_with_only_spaces_as_name_fails() {
+        let mut vault = VaultUnlocked::new("Personal").unwrap();
+        let entry = Entry::new("   ", "pw", "", "", "");
+
+        let result = vault.add_entry(entry);
+
+        assert!(result.is_err());
+        assert_eq!(vault.get_entries().len(), 0);
+    }
+
+    #[test]
+    fn set_name_without_name_keeps_old_name() {
+        let mut entry = Entry::new("GitHub", "pw", "", "", "");
+
+        let result = entry.set_name("");
+
+        assert!(result.is_err());
+        assert_eq!(entry.get_name(), "GitHub");
     }
 
     #[test]
