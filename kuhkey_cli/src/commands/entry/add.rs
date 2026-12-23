@@ -62,7 +62,7 @@ impl AddArgs {
             self.username.as_deref().unwrap_or(""),
             self.url.as_deref().unwrap_or(""),
             self.notes.as_deref().unwrap_or(""),
-        ));
+        ))?;
 
         vault
             .lock_with_key(session.get_vault_key())?

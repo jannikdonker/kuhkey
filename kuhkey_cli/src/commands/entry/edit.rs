@@ -52,7 +52,7 @@ impl EditArgs {
             None
         };
 
-        self.apply(entry, new_password.as_deref().map(String::as_str));
+        self.apply(entry, new_password.as_deref().map(String::as_str))?;
         let name = entry.get_name().to_owned();
 
         vault
@@ -67,9 +67,9 @@ impl EditArgs {
         Ok(())
     }
 
-    fn apply(&self, entry: &mut Entry, password: Option<&str>) {
+    fn apply(&self, entry: &mut Entry, password: Option<&str>) -> Result<()> {
         if let Some(name) = &self.name {
-            entry.set_name(name);
+            entry.set_name(name)?;
         }
         if let Some(username) = &self.username {
             entry.set_username(username);
@@ -83,6 +83,7 @@ impl EditArgs {
         if let Some(password) = password {
             entry.set_password(password);
         }
+        Ok(())
     }
 }
 
@@ -128,6 +129,23 @@ mod tests {
         let pw_only = TestCli::try_parse_from(["edit", "GitHub", "--password"]).unwrap();
         assert!(pw_only.args.password);
         assert!(pw_only.args.name.is_none());
+    }
+    #[test]
+    fn apply_with_empty_name_fails() {
+        let mut entry = Entry::new("GitHub", "pw", "octocat", "", "");
+        let args = EditArgs {
+            entry: "GitHub".into(),
+            name: Some("".into()),
+            username: Some("new_user".into()),
+            ..Default::default()
+        };
+
+        let result = args.apply(&mut entry, None);
+
+        // nothing should have changed
+        assert!(result.is_err());
+        assert_eq!(entry.get_name(), "GitHub");
+        assert_eq!(entry.get_username(), "octocat");
     }
 
     #[test]
