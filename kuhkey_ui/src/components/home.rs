@@ -40,6 +40,8 @@ fn vault_add_entry_and_update(
 pub fn Home(
     vault_session: Signal<Option<(VaultUnlocked, [u8; 32])>>,
     on_logout: EventHandler<()>,
+    on_switch_vault: EventHandler<String>,
+    on_create_vault: EventHandler<()>,
 ) -> Element {
     let vault_entries = {
         let guard = vault_session.read();
@@ -54,6 +56,13 @@ pub fn Home(
             .as_ref()
             .expect("Vault has to be unlocked at this point");
         v.0.get_name().to_string()
+    };
+    let vault_id = {
+        let guard = vault_session.read();
+        let v = guard
+            .as_ref()
+            .expect("Vault has to be unlocked at this point");
+        v.0.get_id().to_string()
     };
     let mut search = use_signal(String::new);
     let mut selected = use_signal(|| 0usize);
@@ -126,6 +135,9 @@ pub fn Home(
             Header {
 
                 vault: &vault_name,
+                vault_id: &vault_id,
+                on_switch_vault,
+                on_create_vault,
                 on_settings: move |_| show_settings.set(true),
                 on_generator: move |_| show_generator.set(true),
                 on_lock: move |_| {

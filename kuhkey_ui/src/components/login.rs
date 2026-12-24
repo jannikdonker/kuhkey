@@ -19,7 +19,7 @@ struct LogInProps {
 
 /// Returns all the vaults in the data dir of the user
 #[cfg(not(target_arch = "wasm32"))]
-async fn load_vaults() -> Result<Vec<VaultLocked>> {
+pub(crate) async fn load_vaults() -> Result<Vec<VaultLocked>> {
     let data_dir = dirs::data_dir().context("Could not find data directory")?;
     let vaults_dir = data_dir.join(APP_ID);
 
@@ -53,7 +53,7 @@ async fn load_vaults() -> Result<Vec<VaultLocked>> {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn load_vaults() -> Result<Vec<VaultLocked>> {
+pub(crate) async fn load_vaults() -> Result<Vec<VaultLocked>> {
     let data_dir = dirs::data_dir().context("Could not find data directory")?;
     let vaults_dir = data_dir.join(APP_ID);
 
@@ -122,12 +122,13 @@ fn try_unlock_vault(vault_uuid: String, password: String) -> Option<LogInProps> 
 
 #[component]
 pub fn Login(
+    #[props(default)] initial_vault: String,
     on_login: EventHandler<(VaultUnlocked, [u8; 32])>,
     on_create: EventHandler<()>,
 ) -> Element {
     let mut password = use_signal(String::new);
     let mut show_password = use_signal(|| false);
-    let mut vault = use_signal(String::new); // uuid of the selected vault
+    let mut vault = use_signal(move || initial_vault); // uuid of the selected vault
     let mut unlocking_vault = use_signal(|| false);
     let vaults_resource = use_resource(move || async move {
         #[cfg(not(target_arch = "wasm32"))]
@@ -136,7 +137,7 @@ pub fn Login(
         }
         #[cfg(target_arch = "wasm32")]
         {
-            load_vaults()
+            load_vaults().await
         }
     });
 

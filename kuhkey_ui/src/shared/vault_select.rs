@@ -12,6 +12,7 @@ pub fn VaultSelect(
     on_create: EventHandler<()>,
     on_open_file: EventHandler<()>,
     #[props(default, into)] placeholder: String,
+    #[props(default)] unlocked: bool,
 ) -> Element {
     let mut open = use_signal(|| false);
 
@@ -45,6 +46,9 @@ pub fn VaultSelect(
                 class: "flex h-10 w-full items-center gap-2 {border} bg-surface px-3 rounded-xl text-card-fg text-sm font-medium text-left cursor-pointer outline-none",
                 r#type: "button", // so it doesnt submit the form
                 onclick: move |_| open.toggle(),
+                if unlocked {
+                    span { class: "size-2 shrink-0 rounded-full bg-success" }
+                }
                 span { class: "flex-1 min-w-0 truncate", "{shown}" }
                 span { class: chevron,
                     ChevronDownIcon { stroke_width: "1.75" }
@@ -68,7 +72,13 @@ pub fn VaultSelect(
                                 open.set(false);
                                 onchange.call(vault.value.clone());
                             },
-                            span { class: "flex shrink-0 text-muted", LockIcon {} }
+                            if unlocked && vault.value == value {
+                                span { class: "flex size-4 shrink-0 items-center justify-center",
+                                    span { class: "size-2 rounded-full bg-success" }
+                                }
+                            } else {
+                                span { class: "flex shrink-0 text-muted", LockIcon {} }
+                            }
                             span { class: "flex-1 min-w-0 truncate", "{vault.label}" }
                         }
                     }
