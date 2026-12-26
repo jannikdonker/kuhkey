@@ -88,6 +88,19 @@ async function startScreenRecording(file: string): Promise<() => Promise<boolean
   };
 }
 
+// vaults are real files in the real data dir, windows doesnt let us move it with an env var.
+// the vault name is plain text in the file, so this only deletes the vaults from one test
+function deleteVault(name: string) {
+  const dir = path.join(process.env.APPDATA!, "de.kuhkey");
+  if (!fs.existsSync(dir)) return;
+  for (const file of fs.readdirSync(dir)) {
+    const vault = path.join(dir, file);
+    if (file.endsWith(".barn") && fs.readFileSync(vault).includes(name)) {
+      fs.rmSync(vault);
+    }
+  }
+}
+
 // a named part of a test: shows up in the report and as a caption in the video
 type Step = (title: string, body: () => Promise<void>) => Promise<void>;
 
@@ -98,7 +111,15 @@ function captionHtml(text: string): string {
     text-align: center;">${text}</div>`;
 }
 
-export const test = base.extend<{ screen: void; app: Page; step: Step }>({
+export const test = base.extend<{ vault: string; screen: void; app: Page; step: Step }>({
+  // name for the vault of this test, the test has to create it.
+  // vaults stay on disk, so every test needs its own name and it gets deleted at the end
+  vault: async ({}, use) => {
+    const name = `Test vault ${Date.now()}`;
+    await use(name);
+    deleteVault(name);
+  },
+
   // starts before the app and stops after the app is closed again, also when the app didnt start
   screen: async ({}, use, testInfo) => {
     if (!recordScreen) {
