@@ -1,5 +1,5 @@
 use super::generator_settings::{GeneratorSettings, SettingsKind};
-use crate::shared::Button;
+use crate::shared::{Button, TrashIcon};
 use dioxus::prelude::*;
 use kuhkey_core::Entry;
 use kuhkey_core::generator::{
@@ -8,7 +8,13 @@ use kuhkey_core::generator::{
 };
 
 #[component]
-pub fn EditAdd(entry: Entry, on_save: EventHandler<Entry>, on_cancel: EventHandler<()>) -> Element {
+pub fn EditAdd(
+    entry: Entry,
+    can_delete: bool,
+    on_save: EventHandler<Entry>,
+    on_cancel: EventHandler<()>,
+    on_delete: EventHandler<()>,
+) -> Element {
     let mut name = use_signal(|| entry.get_name().to_owned());
     let mut name_error = use_signal(|| None::<String>);
     let mut username = use_signal(|| entry.get_username().to_owned());
@@ -119,7 +125,16 @@ pub fn EditAdd(entry: Entry, on_save: EventHandler<Entry>, on_cancel: EventHandl
                 textarea { class: "resize-y min-h-24 px-3 py-2 bg-transparent border border-line rounded outline-none focus:border-brand-udder-pink-hover", placeholder: "Notes", value: "{notes}", oninput: move |e| notes.set(e.value()) }
             }
 
-            div { class: "flex gap-3",
+            div { class: "flex items-center gap-3",
+                if can_delete {
+                    button {
+                        class: "mr-auto flex h-[38px] items-center justify-center gap-1.5 px-3.5 rounded-xl text-[13px] font-semibold text-danger hover:bg-danger/12 cursor-pointer",
+                        r#type: "button",
+                        onclick: move |_| on_delete.call(()),
+                        TrashIcon {}
+                        "Delete"
+                    }
+                }
                 Button {
                     onclick: move |_| {
                         let mut updated = entry.clone();

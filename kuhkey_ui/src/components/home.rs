@@ -1,3 +1,4 @@
+use super::delete_entry::DeleteEntry;
 use super::edit_add::EditAdd;
 use super::entry_logo::EntryLogo;
 use super::generator_settings::{GeneratorSettings, SettingsKind};
@@ -59,6 +60,7 @@ pub fn Home(
     let mut selected = use_signal(|| 0usize);
     let mut show_password = use_signal(|| false);
     let mut editing = use_signal(|| None::<Entry>);
+    let mut deleting = use_signal(|| None::<Entry>);
     let mut show_generator = use_signal(|| false);
     let password_options = use_signal(PasswordOptions::default);
     let username_options = use_signal(UsernameOptions::default);
@@ -82,9 +84,12 @@ pub fn Home(
     let current = vault_entries.get(selected()).cloned();
 
     if let Some(entry) = editing() {
+        let can_delete = vault_entries.contains(&entry);
+
         return rsx! {
             EditAdd {
                 entry,
+                can_delete,
                 // Click on the new entry button
                 on_save: move |updated: Entry| {
                     let mut guard = vault_session.write();
@@ -96,6 +101,11 @@ pub fn Home(
                   editing.set(None);
                 },
                 on_cancel: move |_| editing.set(None),
+                // go back to the entry and ask there
+                on_delete: move |_| {
+                    deleting.set(editing());
+                    editing.set(None);
+                },
             }
         };
     }
@@ -308,6 +318,16 @@ pub fn Home(
                     } else {
                         div { class: "opacity-70", "No entry selected" }
                     }
+                }
+            }
+
+            if let Some(entry) = deleting() {
+                DeleteEntry {
+                    name: entry.get_name(),
+                    vault: vault_name,
+                    on_cancel: move |_| deleting.set(None),
+                    //TODO: really delete the entry, for now this only closes the popup
+                    on_delete: move |_| deleting.set(None),
                 }
             }
         }

@@ -16,6 +16,7 @@ pub mod search_icon;
 pub mod select;
 pub mod settings_icon;
 pub mod spinner_icon;
+pub mod trash_icon;
 pub mod vault_select;
 
 pub use back_icon::BackIcon;
@@ -35,4 +36,5 @@ pub use search_icon::SearchIcon;
 pub use select::{Select, SelectOption};
 pub use settings_icon::SettingsIcon;
 pub use spinner_icon::SpinnerIcon;
+pub use trash_icon::TrashIcon;
 pub use vault_select::VaultSelect;
