@@ -1,7 +1,9 @@
 use axum::{
     Json, Router,
-    extract::{ConnectInfo, FromRef, FromRequestParts, State},
+    extract::{ConnectInfo, FromRef, FromRequestParts, Request, State},
     http::request::Parts,
+    middleware::{self, Next},
+    response::Response,
 };
 use kuhkey_core::auth::RawBearerToken;
 use maxminddb::{Reader, geoip2};
@@ -9,10 +11,11 @@ use reqwest::{StatusCode, header::AUTHORIZATION};
 use rusqlite::{Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 use std::{
-    net::SocketAddr,
+    collections::HashMap,
+    net::{IpAddr, SocketAddr},
     path::PathBuf,
     sync::{Arc, Mutex},
-    time::SystemTime,
+    time::{Instant, SystemTime},
 };
 use zeroize::{Zeroize, ZeroizeOnDrop};
 
@@ -20,11 +23,76 @@ const BASE_VAULT_PATH: &str = "temp/vaults";
 const DATABASE_PATH: &str = "temp/kuhkey_server.db";
 const FILE_EXTENSION: &str = "barn";
 const GEOIP_PATH: &str = "temp/dbip-country-lite.mmdb";
+const MAX_TOKEN_AMOUNT: f64 = 5.0;
+const REFILL_RATE: f64 = 0.1;
+
+struct Bucket {
+    tokens: f64,
+    last_refill: Instant,
+}
 
 #[derive(Clone)]
 struct AppState {
     connection: Arc<Mutex<Connection>>,
+    rate_buckets: Arc<Mutex<HashMap<IpAddr, Bucket>>>,
     geoip: Arc<Reader<Vec<u8>>>,
+}
+
+impl AppState {
+    /// Returns `true` if the request is allowed, `false` if the user is rate limited
+    fn check_rate_limit(&self, user_ip: &IpAddr) -> bool {
+        let mut map = self.rate_buckets.lock().unwrap();
+        let now = Instant::now();
+
+        // If we ever have too many entries in the map, only retain those created in the last 10 minutes
+        if map.len() >= 10_000 {
+            map.retain(|_, b| now.duration_since(b.last_refill).as_secs() <= 60 * 10);
+        }
+
+        let Some(bucket) = map.get_mut(user_ip) else {
+            // Subtract 1 because they just made a request
+            let new_bucket = Bucket {
+                tokens: MAX_TOKEN_AMOUNT - 1.0,
+                last_refill: now,
+            };
+            map.insert(*user_ip, new_bucket);
+            return true;
+        };
+
+        let elapsed = now.duration_since(bucket.last_refill).as_secs_f64();
+        bucket.tokens = (bucket.tokens + elapsed * REFILL_RATE).min(MAX_TOKEN_AMOUNT);
+        bucket.last_refill = now;
+
+        if bucket.tokens >= 1.0 {
+            bucket.tokens -= 1.0;
+            true
+        } else {
+            false
+        }
+    }
+}
+
+/// Handles rate limiting before letting the request through
+///
+/// A user has 5 requests before being rate limited
+///
+/// After that, they get one request every 10 seconds
+///
+/// So the total recovery time is 50 seconds
+async fn rate_limiter(
+    State(state): State<AppState>,
+    ConnectInfo(addr): ConnectInfo<SocketAddr>,
+    request: Request,
+    next: Next,
+) -> Result<Response, StatusCode> {
+    let ip = addr.ip();
+    let allowed = state.check_rate_limit(&ip);
+
+    if allowed {
+        Ok(next.run(request).await)
+    } else {
+        Err(StatusCode::TOO_MANY_REQUESTS)
+    }
 }
 
 pub struct AuthUser {
@@ -519,6 +587,7 @@ fn app(conn: Connection) -> Router {
 
     let state = AppState {
         connection: Arc::new(Mutex::new(conn)),
+        rate_buckets: Arc::new(Mutex::new(HashMap::new())),
         geoip: Arc::new(geoip),
     };
     Router::new()
@@ -526,7 +595,11 @@ fn app(conn: Connection) -> Router {
             "/api/v1/create_tables",
             axum::routing::post(db_create_tables),
         )
-        .route("/api/v1/create_user", axum::routing::post(db_create_user))
+        .route(
+            "/api/v1/create_user",
+            axum::routing::post(db_create_user)
+                .layer(middleware::from_fn_with_state(state.clone(), rate_limiter)),
+        )
         .route(
             "/api/v1/is_auth_token_valid",
             axum::routing::get(db_is_auth_token_valid),
