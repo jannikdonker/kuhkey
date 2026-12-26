@@ -406,6 +406,11 @@ impl VaultHeader {
         self.version = version;
     }
 
+    /// Marks the vault as changed, sync can then compare this timestamp
+    fn touch(&mut self) {
+        self.modified = current_timestamp_secs();
+    }
+
     fn to_bytes(&self) -> Vec<u8> {
         // should never fail, the name length is checked in new() and set_name()
         let name_len: u8 = self.name.len().try_into().unwrap();
@@ -713,6 +718,7 @@ impl VaultUnlocked {
         }
         self.header.name.clear();
         self.header.name.push_str(new_name);
+        self.header.touch();
         Ok(())
     }
 
@@ -728,6 +734,7 @@ impl VaultUnlocked {
 
     /// Return an entry mutable ref based on its Uuid.
     pub fn get_entry_mut(&mut self, id: &Uuid) -> Option<&mut Entry> {
+        self.header.touch();
         self.entries.iter_mut().find(|e| e.get_id() == id)
     }
 
@@ -741,6 +748,7 @@ impl VaultUnlocked {
     /// Mutable version of [`Self::find_entry`].
     pub fn find_entry_mut(&mut self, query: &str) -> Result<&mut Entry> {
         let index = self.find_entry_index(query)?;
+        self.header.touch();
         Ok(&mut self.entries[index])
     }
 
@@ -793,6 +801,7 @@ impl VaultUnlocked {
         }
         self.entries.push(entry);
         self.header.entries_count = self.entries.len() as u32;
+        self.header.touch();
         Ok(())
     }
 
@@ -802,6 +811,7 @@ impl VaultUnlocked {
         let index = self.entries.iter().position(|e| e.get_id() == id)?;
         let entry = self.entries.remove(index);
         self.header.entries_count = self.entries.len() as u32;
+        self.header.touch();
         Some(entry)
     }
 
