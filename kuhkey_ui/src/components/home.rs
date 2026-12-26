@@ -17,15 +17,6 @@ fn copy_to_clipboard(_text: &str) {
     //TODO;
 }
 
-fn display_host(url: &str) -> &str {
-    let trimmed = url.trim();
-    let without_scheme = trimmed
-        .strip_prefix("https://")
-        .or_else(|| trimmed.strip_prefix("http://"))
-        .unwrap_or(trimmed);
-    without_scheme.trim_end_matches('/')
-}
-
 fn format_days_ago(secs: u64) -> String {
     match secs / 86_400 {
         0 => "today".to_string(),
@@ -268,7 +259,6 @@ pub fn Home(
                         }
                     } else if let Some(entry) = current {
                         {
-                            let host = display_host(entry.get_url());
                             let url = entry.get_url();
                             let notes = entry.get_notes();
                             let modified = format_days_ago(
@@ -289,7 +279,7 @@ pub fn Home(
 
                             rsx! {
                                 div { class: "flex flex-1 flex-col gap-3.5",
-                                    //header: logo & name & host + edit/close buttons
+                                    //header: logo & name + edit/close buttons
                                     div { class: "flex items-center gap-3",
                                         EntryLogo {
                                             url: url.to_string(),
@@ -298,11 +288,6 @@ pub fn Home(
                                         div { class: "flex-1 min-w-0",
                                             h1 { class: "text-xl leading-tight font-bold truncate",
                                                 "{entry.get_name()}"
-                                            }
-                                            if !host.is_empty() {
-                                                p { class: "text-[13px] leading-tight text-muted truncate mt-0.5",
-                                                    "{host}"
-                                                }
                                             }
                                         }
 
