@@ -159,7 +159,7 @@ mod tests {
             ..Default::default()
         };
 
-        args.apply(&mut entry, Some("new_pw"));
+        args.apply(&mut entry, Some("new_pw")).unwrap();
 
         assert_eq!(entry.get_name(), "GitHub");
         assert_eq!(entry.get_username(), "new_user");

@@ -245,7 +245,9 @@ mod tests {
     #[test]
     fn instant_unlock_and_relock_vault_on_the_fly() {
         let mut vault = VaultUnlocked::new_for_test("Personal");
-        vault.add_entry(Entry::new("GitHub", "gh-pw", "octocat", "github.com", ""));
+        vault
+            .add_entry(Entry::new("GitHub", "gh-pw", "octocat", "github.com", ""))
+            .unwrap();
         let locked = vault.lock("master-password").unwrap();
 
         // Derive once (Argon2) and store the derived key in the split session
@@ -258,7 +260,9 @@ mod tests {
         let mut unlocked = locked.unlock_with_key(session.get_vault_key()).unwrap();
         assert_eq!(unlocked.get_entries()[0].get_password(), "gh-pw");
 
-        unlocked.add_entry(Entry::new("GitLab", "gl-pw", "tanuki", "gitlab.com", ""));
+        unlocked
+            .add_entry(Entry::new("GitLab", "gl-pw", "tanuki", "gitlab.com", ""))
+            .unwrap();
         let relocked = unlocked.lock_with_key(session.get_vault_key()).unwrap();
 
         // Still unlockable both with the session key AND with the original master password
