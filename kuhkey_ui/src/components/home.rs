@@ -69,7 +69,7 @@ pub fn Home(
     let mut show_settings = use_signal(|| false);
 
     let query = search().to_lowercase();
-    let filtered: Vec<(usize, Entry)> = vault_entries
+    let mut filtered: Vec<(usize, Entry)> = vault_entries
         .clone()
         .into_iter()
         .enumerate()
@@ -80,7 +80,7 @@ pub fn Home(
                 || e.get_username().to_lowercase().contains(&query)
         })
         .collect();
-
+    filtered.sort_by_key(|(_, entry)| entry.get_name().to_lowercase());
     let current = vault_entries.get(selected()).cloned();
 
     if let Some(entry) = editing() {
