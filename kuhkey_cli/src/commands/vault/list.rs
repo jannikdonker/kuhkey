@@ -70,7 +70,9 @@ mod tests {
     #[test]
     fn format_vault_with_individual_flags() {
         let mut vault = VaultUnlocked::new("Work").unwrap();
-        vault.add_entry(Entry::new("GitHub", "pw", "octocat", "github.com", ""));
+        vault
+            .add_entry(Entry::new("GitHub", "pw", "octocat", "github.com", ""))
+            .unwrap();
 
         let with_id = ListArgs {
             id: true,
