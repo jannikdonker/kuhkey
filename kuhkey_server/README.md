@@ -62,3 +62,10 @@ expires_at = min(now + 7 days, created_at + 30 days)
 ```
 
 Users who use their device at least once a week therefore stay logged in. After 30 days, the token expires regardless of activity, and the user must log in again to obtain a new one.
+
+# Rate Limiting
+A user has 5 requests before being rate limited.
+
+After that, they get one request every 10 seconds.
+
+So the total recovery time is 50 seconds.

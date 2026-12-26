@@ -314,6 +314,7 @@ async fn main() -> anyhow::Result<()> {
         println!("[8] To delete a vault from a test account");
         println!("[9] To change the username for a test account");
         println!("[10] To see if your auth token is still valid");
+        println!("[11] To check the rate limiter");
         println!("[q] to exit");
 
         // This is only here for testing so .expect() is fine
@@ -384,6 +385,23 @@ async fn main() -> anyhow::Result<()> {
                     println!("My auth token is still valid, yuhuuu!");
                 } else {
                     println!("Auth token no longer valid... sad");
+                }
+            }
+            "11" => {
+                println!("Testing rate limiter on /api/v1/create_user...");
+                for i in 1..=10 {
+                    let name = format!("ratelimitTest{i}");
+                    match client.create_user_account(&name).await {
+                        Ok(_) => println!("[{i}] 200 OK - allowed"),
+                        Err(err) => {
+                            let msg = err.to_string();
+                            if msg.contains("429") {
+                                println!("[{i}] 429 Too Many Requests - RATE LIMITED!");
+                            } else {
+                                println!("[{i}] Other error: {msg}");
+                            }
+                        }
+                    }
                 }
             }
             "q" => break,
