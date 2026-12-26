@@ -1,15 +1,32 @@
+use super::login::load_vaults;
 use crate::images::{LOGO, WORDMARK};
-use crate::shared::{ChevronDownIcon, GeneratorIcon, IconButton, LockIcon, SettingsIcon};
+use crate::shared::{GeneratorIcon, IconButton, LockIcon, SelectOption, SettingsIcon, VaultSelect};
 use dioxus::prelude::*;
 
 // top bar when a vault is unlocked
 #[component]
 pub fn Header(
     vault: String,
+    vault_id: String,
+    on_switch_vault: EventHandler<String>,
+    on_create_vault: EventHandler<()>,
     on_settings: EventHandler<()>,
     on_generator: EventHandler<()>,
     on_lock: EventHandler<()>,
 ) -> Element {
+    let vaults_resource = use_resource(load_vaults);
+    let vaults = match &*vaults_resource.read() {
+        Some(Ok(loaded)) => loaded
+            .iter()
+            .map(|v| SelectOption {
+                label: v.get_name().to_string(),
+                value: v.get_id().to_string(),
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    let current_id = vault_id.clone();
+
     rsx! {
         header { class: "flex h-14 shrink-0 items-center gap-2 border-b border-neutral-300 bg-brand-white pl-4 pr-3",
             //logo & name
@@ -21,24 +38,16 @@ pub fn Header(
             //pushes the rest to the right
             div { class: "flex-1" }
 
-            //vault chip, TODO: open the vault switcher
-            button {
-                class: "flex h-8 shrink-0 items-center gap-1.5 rounded-[10px] bg-neutral-100 pl-2.5 pr-2 cursor-pointer",
-                r#type: "button",
-                //green dot = unlocked
-                svg {
-                    width: "8",
-                    height: "8",
-                    view_box: "0 0 8 8",
-                    circle {
-                        cx: "4",
-                        cy: "4",
-                        r: "4",
-                        fill: "#1F7A4D",
-                    }
+            div { class: "w-[200px] shrink-0",
+                VaultSelect {
+                    value: vault_id,
+                    vaults,
+                    placeholder: vault,
+                    unlocked: true,
+                    onchange: move |id| if id != current_id { on_switch_vault.call(id) },
+                    on_create: on_create_vault,
+                    on_open_file: move |_| {}, // TODO: kuhkey_core, pick a vault file and open it
                 }
-                span { class: "text-[13px] font-semibold", "{vault}" }
-                span { class: "text-neutral-600", ChevronDownIcon {} }
             }
 
             //open the generator
