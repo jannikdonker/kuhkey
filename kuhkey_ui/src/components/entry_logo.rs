@@ -56,22 +56,18 @@ pub fn EntryLogo(
     let domain = base_domain(&url);
 
     let box_class = if !small {
-        "w-20 h-20 border-2 border-neutral-500 rounded-xl"
+        "w-12 h-12 shrink-0 rounded-[14px] bg-brand-udder-pink"
     } else if selected {
         "w-8 h-8 shrink-0 rounded-[10px] bg-brand-udder-pink"
     } else {
         "w-8 h-8 shrink-0 rounded-[10px] bg-accent-subtle"
     };
-    let icon_class = if small { "w-5 h-5" } else { "w-12 h-12" };
-    let letter_class = if small {
-        "text-[13px]"
-    } else {
-        "bg-brand-udder-pink text-4xl"
-    };
+    let icon_class = if small { "w-5 h-5" } else { "w-7 h-7" };
+    let letter_class = if small { "text-[13px]" } else { "text-xl" };
     let logo_class = if small {
         "w-8 h-8 shrink-0"
     } else {
-        "w-20 h-20"
+        "w-12 h-12 shrink-0"
     };
 
     // no domain or icon broke -> first letter

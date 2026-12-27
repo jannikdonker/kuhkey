@@ -5,13 +5,24 @@ use super::generator_settings::{GeneratorSettings, SettingsKind};
 use super::header::Header;
 use super::settings::Settings;
 use crate::images::MARK;
-use crate::shared::{Button, GeneratorIcon, PlusIcon, SearchIcon};
+use crate::shared::{
+    CloseIcon, CopyIcon, ExternalLinkIcon, EyeIcon, EyeOffIcon, GeneratorIcon, PencilIcon,
+    PlusIcon, SearchIcon,
+};
 use dioxus::prelude::*;
 use kuhkey_core::generator::{PassphraseOptions, PasswordOptions, UsernameOptions};
 use kuhkey_core::{Entry, VaultUnlocked};
 
 fn copy_to_clipboard(_text: &str) {
     //TODO;
+}
+
+fn format_days_ago(secs: u64) -> String {
+    match secs / 86_400 {
+        0 => "today".to_string(),
+        1 => "yesterday".to_string(),
+        n => format!("{n} days ago"),
+    }
 }
 
 // Not async because I don't have time for it rn and we can always change it later
@@ -44,29 +55,8 @@ pub fn Home(
     on_switch_vault: EventHandler<String>,
     on_create_vault: EventHandler<()>,
 ) -> Element {
-    let vault_entries = {
-        let guard = vault_session.read();
-        let v = guard
-            .as_ref()
-            .expect("Vault has to be unlocked at this point");
-        v.0.get_entries().to_vec()
-    };
-    let vault_name = {
-        let guard = vault_session.read();
-        let v = guard
-            .as_ref()
-            .expect("Vault has to be unlocked at this point");
-        v.0.get_name().to_string()
-    };
-    let vault_id = {
-        let guard = vault_session.read();
-        let v = guard
-            .as_ref()
-            .expect("Vault has to be unlocked at this point");
-        v.0.get_id().to_string()
-    };
     let mut search = use_signal(String::new);
-    let mut selected = use_signal(|| 0usize);
+    let mut selected = use_signal(|| Some(0usize));
     let mut show_password = use_signal(|| false);
     let mut editing = use_signal(|| None::<Entry>);
     let mut deleting = use_signal(|| None::<Entry>);
@@ -77,10 +67,17 @@ pub fn Home(
     let gen_mode = use_signal(|| SettingsKind::Password);
     let mut show_settings = use_signal(|| false);
 
+    let session = vault_session.read();
+    let (vault, _) = session
+        .as_ref()
+        .expect("Vault has to be unlocked at this point");
+    let vault_entries = vault.get_entries();
+    let vault_name = vault.get_name();
+    let vault_id = vault.get_id().to_string();
+
     let query = search().to_lowercase();
-    let filtered: Vec<(usize, Entry)> = vault_entries
-        .clone()
-        .into_iter()
+    let filtered: Vec<(usize, &Entry)> = vault_entries
+        .iter()
         .enumerate()
         .filter(|(_, e)| {
             query.is_empty()
@@ -90,7 +87,7 @@ pub fn Home(
         })
         .collect();
 
-    let current = vault_entries.get(selected()).cloned();
+    let current = selected().and_then(|i| vault_entries.get(i));
 
     if let Some(entry) = editing() {
         let can_delete = vault_entries.contains(&entry);
@@ -104,6 +101,9 @@ pub fn Home(
                     let mut guard = vault_session.write();
                     if let Some((vault, key)) = guard.as_mut() {
                       let _ = vault_add_entry_and_update(vault, key, &updated);
+                      if selected().is_none() {
+                          selected.set(Some(vault.get_entries().len().saturating_sub(1)));
+                      }
                     }
 
                   show_password.set(false);
@@ -144,7 +144,7 @@ pub fn Home(
         div { class: "light-only h-screen flex flex-col bg-brand-white text-brand-ink",
             Header {
 
-                vault: &vault_name,
+                vault: vault_name,
                 vault_id: &vault_id,
                 on_switch_vault,
                 on_create_vault,
@@ -188,13 +188,13 @@ pub fn Home(
                             for (idx, entry) in filtered {
                                 button {
                                     key: "{idx}",
-                                    class: if idx == selected() {
+                                    class: if selected() == Some(idx) {
                                         "flex items-center gap-2.5 px-[9px] py-[7px] text-left border border-brand-udder-pink bg-accent-faint rounded-xl cursor-pointer"
                                     } else {
                                         "flex items-center gap-2.5 px-[9px] py-[7px] text-left border border-transparent rounded-xl hover:bg-surface cursor-pointer"
                                     },
                                     onclick: move |_| {
-                                        selected.set(idx);
+                                        selected.set(Some(idx));
                                         show_password.set(false);
                                     },
                                     //favicon, first letter if it doesnt load
@@ -202,7 +202,7 @@ pub fn Home(
                                         url: entry.get_url().to_string(),
                                         name: entry.get_name().to_string(),
                                         small: true,
-                                        selected: idx == selected(),
+                                        selected: selected() == Some(idx),
                                     }
                                     div { class: "flex-1 min-w-0 flex flex-col gap-px",
                                         div { class: "text-[13px] leading-[normal] font-semibold truncate",
@@ -258,77 +258,175 @@ pub fn Home(
                             }
                         }
                     } else if let Some(entry) = current {
-                        div { class: "flex flex-col gap-5",
-                            //header: logo & name & website
-                            div { class: "flex items-center gap-5",
-                                EntryLogo {
-                                    url: entry.get_url().to_string(),
-                                    name: entry.get_name().to_string(),
-                                }
-                                div {
-                                    h1 { class: "text-2xl font-bold", "{entry.get_name()}" }
-                                    h2 { class: "text-xl font-semibold", "{entry.get_url()}" }
-                                }
+                        {
+                            let url = entry.get_url();
+                            let notes = entry.get_notes();
+                            let modified = format_days_ago(
+                                entry.get_modified().elapsed().unwrap_or_default().as_secs(),
+                            );
+                            let last_used = if entry.get_last_used() < entry.get_created() {
+                                "never".to_string()
+                            } else {
+                                format_days_ago(
+                                    entry.get_last_used().elapsed().unwrap_or_default().as_secs(),
+                                )
+                            };
+                            let pw_row_class = if show_password() {
+                                "flex items-center gap-2 px-3.5 py-2.5 bg-accent-faint"
+                            } else {
+                                "flex items-center gap-2 px-3.5 py-2.5"
+                            };
 
-                                //edit button
-                                Button {
-                                    class: "ml-auto self-start",
-                                    onclick: move |_| editing.set(vault_entries.get(selected()).cloned()),
-                                    "edit"
-                                }
-                            }
+                            rsx! {
+                                div { class: "flex flex-1 flex-col gap-3.5",
+                                    //header: logo & name + edit/close buttons
+                                    div { class: "flex items-center gap-3",
+                                        EntryLogo {
+                                            url: url.to_string(),
+                                            name: entry.get_name().to_string(),
+                                        }
+                                        div { class: "flex-1 min-w-0",
+                                            h1 { class: "text-xl leading-tight font-bold truncate",
+                                                "{entry.get_name()}"
+                                            }
+                                        }
 
-                            //username
-                            div { class: "flex items-center gap-3",
-                                div { class: "flex-1 px-3 py-2 border-b border-neutral-500",
-                                    "{entry.get_username()}"
-                                }
-                                {
-                                    let username = entry.get_username().to_owned();
-                                    rsx! {
-                                        Button {
-                                            onclick: move |_| copy_to_clipboard(&username),
-                                            "⧉"
+                                        div { class: "flex items-center gap-1.5 shrink-0",
+                                            button {
+                                                class: "flex size-8 items-center justify-center rounded-[10px] bg-brand-white hover:bg-neutral-300/30 cursor-pointer",
+                                                r#type: "button",
+                                                title: "Edit",
+                                                onclick: move |_| {
+                                                    let entry = vault_session
+                                                        .read()
+                                                        .as_ref()
+                                                        .and_then(|(v, _)| {
+                                                            selected().and_then(|i| v.get_entries().get(i)).cloned()
+                                                        });
+                                                    editing.set(entry);
+                                                },
+                                                PencilIcon {}
+                                            }
+                                            button {
+                                                class: "flex size-8 items-center justify-center rounded-[10px] hover:bg-neutral-300/40 cursor-pointer",
+                                                r#type: "button",
+                                                title: "Close",
+                                                onclick: move |_| {
+                                                    selected.set(None);
+                                                    show_password.set(false);
+                                                },
+                                                CloseIcon {}
+                                            }
                                         }
                                     }
-                                }
-                            }
 
-                            //password
-                            div { class: "flex items-center gap-3",
-                                div { class: "flex-1 px-3 py-2 border-b border-neutral-500",
-                                    if show_password() {
-                                        "{entry.get_password()}"
-                                    } else {
-                                        "••••••••••"
-                                    }
-                                }
-                                Button {
-                                    onclick: move |_| show_password.toggle(),
-                                    //TODO: Icon for hide and show
-                                    if show_password() { "hide" } else { "show" }
-                                }
-                                {
-                                    let password = entry.get_password().to_owned();
-                                    rsx! {
-                                        Button {
-                                            onclick: move |_| copy_to_clipboard(&password),
-                                            "⧉"
+                                    //credentials card: username, password, website
+                                    div { class: "overflow-hidden rounded-[14px] border border-neutral-300 bg-brand-white divide-y divide-neutral-300",
+                                        //username
+                                        div { class: "flex items-center gap-2 px-3.5 py-2.5",
+                                            div { class: "flex-1 min-w-0",
+                                                div { class: "text-[11px] font-medium text-muted", "Username" }
+                                                div { class: "text-sm font-medium text-brand-ink truncate",
+                                                    "{entry.get_username()}"
+                                                }
+                                            }
+                                            button {
+                                                class: "flex size-8 shrink-0 items-center justify-center rounded-[10px] text-brand-ink hover:bg-brand-ink/5 cursor-pointer",
+                                                r#type: "button",
+                                                title: "Copy username",
+                                                onclick: move |_| {
+                                                    if let Some((v, _)) = vault_session.read().as_ref()
+                                                        && let Some(e) = selected().and_then(|i| v.get_entries().get(i))
+                                                    {
+                                                        copy_to_clipboard(e.get_username());
+                                                    }
+                                                },
+                                                CopyIcon {}
+                                            }
+                                        }
+
+                                        //password
+                                        div { class: pw_row_class,
+                                            div { class: "flex-1 min-w-0",
+                                                div { class: "text-[11px] font-medium text-muted", "Password" }
+                                                if show_password() {
+                                                    div { class: "text-sm font-semibold text-brand-ink break-all",
+                                                        "{entry.get_password()}"
+                                                    }
+                                                } else {
+                                                    div { class: "text-sm tracking-[0.12em] text-brand-ink select-none",
+                                                        "••••••••••••"
+                                                    }
+                                                }
+                                            }
+                                            div { class: "flex items-center gap-0.5 shrink-0",
+                                                button {
+                                                    class: "flex size-8 items-center justify-center rounded-[10px] text-brand-ink hover:bg-brand-ink/5 cursor-pointer",
+                                                    r#type: "button",
+                                                    title: if show_password() { "hide" } else { "show" },
+                                                    onclick: move |_| show_password.toggle(),
+                                                    if show_password() {
+                                                        EyeOffIcon {}
+                                                    } else {
+                                                        EyeIcon {}
+                                                    }
+                                                }
+                                                button {
+                                                    class: "flex size-8 items-center justify-center rounded-[10px] text-brand-ink hover:bg-brand-ink/5 cursor-pointer",
+                                                    r#type: "button",
+                                                    title: "Copy password",
+                                                    onclick: move |_| {
+                                                        if let Some((v, _)) = vault_session.read().as_ref()
+                                                            && let Some(e) = selected().and_then(|i| v.get_entries().get(i))
+                                                        {
+                                                            copy_to_clipboard(e.get_password());
+                                                        }
+                                                    },
+                                                    CopyIcon {}
+                                                }
+                                            }
+                                        }
+
+                                        //website
+                                        if !url.is_empty() {
+                                            div { class: "flex items-center gap-2 px-3.5 py-2.5",
+                                                div { class: "flex-1 min-w-0",
+                                                    div { class: "text-[11px] font-medium text-muted", "Website" }
+                                                    div { class: "text-sm font-medium text-brand-ink truncate",
+                                                        "{url}"
+                                                    }
+                                                }
+                                                button {
+                                                    class: "flex size-8 shrink-0 items-center justify-center rounded-[10px] text-brand-ink hover:bg-brand-ink/5 cursor-pointer",
+                                                    r#type: "button",
+                                                    title: "Open website",
+                                                    ExternalLinkIcon {}
+                                                }
+                                            }
                                         }
                                     }
-                                }
-                            }
 
-                            //notes
-                            div { class: "flex flex-col gap-1",
-                                label { class: "text-sm opacity-70", "Notes" }
-                                div { class: "min-h-24 px-3 py-2 border border-neutral-500 rounded-xl whitespace-pre-wrap",
-                                    "{entry.get_notes()}"
+                                    //notes
+                                    if !notes.is_empty() {
+                                        div { class: "rounded-[14px] border border-neutral-300 bg-brand-white px-3.5 py-2.5",
+                                            div { class: "text-[11px] font-medium text-muted mb-0.5", "Notes" }
+                                            div { class: "text-[13px] leading-relaxed text-brand-ink whitespace-pre-wrap break-words",
+                                                "{notes}"
+                                            }
+                                        }
+                                    }
+
+                                    //timestamps
+                                    p { class: "text-xs text-muted",
+                                        "Last used {last_used} · Modified {modified}"
+                                    }
                                 }
                             }
                         }
                     } else {
-                        div { class: "opacity-70", "No entry selected" }
+                        div { class: "flex flex-1 items-center justify-center text-xs text-neutral-600",
+                            "No entry selected"
+                        }
                     }
                 }
             }
@@ -336,7 +434,7 @@ pub fn Home(
             if let Some(entry) = deleting() {
                 DeleteEntry {
                     name: entry.get_name(),
-                    vault: vault_name,
+                    vault: vault_name.to_string(),
                     on_cancel: move |_| deleting.set(None),
                     //TODO: really delete the entry, for now this only closes the popup
                     on_delete: move |_| deleting.set(None),
