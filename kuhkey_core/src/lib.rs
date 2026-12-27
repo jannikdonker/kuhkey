@@ -953,7 +953,7 @@ mod tests {
     #[test]
     fn lock_updates_entries_count_after_add_and_remove() {
         let mut v = unlocked_vault();
-        v.add_entry(Entry::new("GitHub", "pw", "", "", ""));
+        v.add_entry(Entry::new("GitHub", "pw", "", "", "")).unwrap();
         assert_eq!(
             v.lock("master").unwrap().get_header().get_entries_count(),
             3
@@ -1362,9 +1362,9 @@ mod tests {
         let b = Entry::new("Facebook", "pw", "", "", "notes");
         let (a_id, b_id) = (*a.get_id(), *b.get_id());
 
-        v.add_entry(a);
+        v.add_entry(a).unwrap();
         assert_eq!(entry_ids(&v), [a_id]);
-        v.add_entry(b);
+        v.add_entry(b).unwrap();
         assert_eq!(entry_ids(&v), [a_id, b_id]);
         assert_eq!(v.get_entries()[1].get_name(), "Facebook");
     }
@@ -1435,7 +1435,7 @@ mod tests {
     fn vault_with(entries: Vec<Entry>) -> VaultUnlocked {
         let mut vault = VaultUnlocked::new("Test").unwrap();
         for entry in entries {
-            vault.add_entry(entry);
+            vault.add_entry(entry).unwrap();
         }
         vault
     }
@@ -1557,7 +1557,7 @@ mod tests {
     #[test]
     fn remove_entry_returns_entry_and_keeps_order_of_others() {
         let mut v = unlocked_vault();
-        v.add_entry(Entry::new("GitHub", "gh", "", "", ""));
+        v.add_entry(Entry::new("GitHub", "gh", "", "", "")).unwrap();
         let ids = entry_ids(&v);
 
         // Remove the first entry, so a swap_remove would reorder the rest to [2, 1]
@@ -1592,7 +1592,7 @@ mod tests {
         let added = Entry::new("GitHub", "gh", "octocat", "github.com", "");
         let added_id = *added.get_id();
 
-        v.add_entry(added);
+        v.add_entry(added).unwrap();
         assert!(v.remove_entry(&ids[0]).is_some());
         v.get_entry_mut(&ids[1]).unwrap().set_username("kuh");
 
@@ -1807,7 +1807,9 @@ mod tests {
         let key = locked.derive_key("master").unwrap();
 
         let mut unlocked = locked.unlock_with_key(&key).unwrap();
-        unlocked.add_entry(Entry::new("GitHub", "gh", "octo", "github.com", ""));
+        unlocked
+            .add_entry(Entry::new("GitHub", "gh", "octo", "github.com", ""))
+            .unwrap();
 
         let relocked = unlocked.lock_with_key(&key).unwrap();
         assert_eq!(relocked.header.salt, locked.header.salt);
