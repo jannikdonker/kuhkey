@@ -56,6 +56,14 @@ fn SliderRow(
     on_change: EventHandler<usize>,
 ) -> Element {
     let pct = value.clamp(min, max).saturating_sub(min) * 100 / max.saturating_sub(min).max(1);
+    let mut draft = use_signal(|| None::<String>);
+    let mut commit = move || {
+        if let Some(text) = draft.take() {
+            if let Ok(n) = text.parse::<usize>() {
+                on_change.call(n.clamp(min, max));
+            }
+        }
+    };
     rsx! {
         div { class: "flex items-center gap-4 py-1.5",
             span { class: "w-24 shrink-0 text-sm font-medium", "{text}" }
@@ -77,10 +85,20 @@ fn SliderRow(
                 r#type: "number",
                 min: "{min}",
                 max: "{max}",
-                value: "{value}",
+                value: draft().unwrap_or_else(|| value.to_string()),
                 oninput: move |e| {
-                    if let Ok(n) = e.value().parse::<usize>() {
-                        on_change.call(n.clamp(min, max));
+                    let text = e.value();
+                    if let Ok(n) = text.parse::<usize>() {
+                        if (min..=max).contains(&n) {
+                            on_change.call(n);
+                        }
+                    }
+                    draft.set(Some(text));
+                },
+                onblur: move |_| commit(),
+                onkeydown: move |e| {
+                    if e.key() == Key::Enter {
+                        commit();
                     }
                 },
             }
