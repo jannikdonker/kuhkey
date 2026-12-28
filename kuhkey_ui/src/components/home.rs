@@ -89,10 +89,79 @@ pub fn Home(
 
     let current = selected().and_then(|i| vault_entries.get(i));
 
+    let mut lock = move || {
+        // Lock the vault by dropping it
+        vault_session.set(None);
+        on_logout.call(());
+    };
+
+    let mut search_input = use_signal(|| None::<std::rc::Rc<MountedData>>);
+
+    let mut shortcut_root = use_signal(|| None::<std::rc::Rc<MountedData>>);
+    use_effect(move || {
+        // _view isnt actually used, dioxus needs the calls to know to call use_effect when view is changed
+        let _view = (editing.read().is_some(), show_generator(), show_settings());
+        if let Some(root) = shortcut_root() {
+            spawn(async move {
+                let _ = root.set_focus(true).await;
+            });
+        }
+    });
+
+    let with_shortcuts = move |content: Element| {
+        rsx! {
+            div {
+                class: "outline-none",
+                tabindex: "-1",
+                onmounted: move |e| shortcut_root.set(Some(e.data())),
+                onkeydown: move |e| {
+                     if e.key() == Key::Escape {
+                        if deleting.read().is_some() {
+                            deleting.set(None);
+                        } else {
+                            editing.set(None);
+                            show_generator.set(false);
+                            show_settings.set(false);
+                        }
+                        return;
+                    }
+                    let m = e.modifiers();
+                    if m.ctrl() || m.meta() {
+                        let on_home = editing.read().is_none()
+                        && deleting.read().is_none()
+                        && !show_generator()
+                        && !show_settings();
+
+                        match e.key() {
+                            Key::Character(c) if c.eq_ignore_ascii_case("l") => {
+                                e.prevent_default();
+                                lock();
+                            }
+                            Key::Character(c) if c.eq_ignore_ascii_case("n") && on_home => {
+                                e.prevent_default();
+                                editing.set(Some(Entry::new("", "", "", "", "")));
+                            }
+                            Key::Character(c) if c.eq_ignore_ascii_case("f") => {
+                                e.prevent_default();
+                                if let Some(input) = search_input() {
+                                    spawn(async move {
+                                        let _ = input.set_focus(true).await;
+                                    });
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                },
+                {content}
+            }
+        }
+    };
+
     if let Some(entry) = editing() {
         let can_delete = vault_entries.contains(&entry);
 
-        return rsx! {
+        return with_shortcuts(rsx! {
             EditAdd {
                 entry,
                 can_delete,
@@ -116,11 +185,11 @@ pub fn Home(
                     editing.set(None);
                 },
             }
-        };
+        });
     }
 
     if show_generator() {
-        return rsx! {
+        return with_shortcuts(rsx! {
             GeneratorSettings {
                 kind: gen_mode(),
                 password_options, username_options, passphrase_options,
@@ -128,20 +197,21 @@ pub fn Home(
                 home_gen: true,
                 on_back: move |_| show_generator.set(false),
             }
-        };
+        });
     }
 
     if show_settings() {
-        return rsx! {
+        return with_shortcuts(rsx! {
             Settings { on_back: move |_| show_settings.set(false) }
-        };
+        });
     }
 
     let count = vault_entries.len();
     let is_empty = vault_entries.is_empty();
 
-    rsx! {
+    with_shortcuts(rsx! {
         div { class: "light-only h-screen flex flex-col bg-brand-white text-brand-ink",
+
             Header {
 
                 vault: vault_name,
@@ -150,11 +220,7 @@ pub fn Home(
                 on_create_vault,
                 on_settings: move |_| show_settings.set(true),
                 on_generator: move |_| show_generator.set(true),
-                on_lock: move |_| {
-                    // Lock the vault by dropping it
-                    vault_session.set(None);
-                    on_logout.call(())
-                },
+                on_lock: move |_| lock(),
             }
 
             //body: sidebar & detail view
@@ -168,6 +234,7 @@ pub fn Home(
                             r#type: "search",
                             placeholder: "Search entries",
                             value: "{search}",
+                            onmounted: move |e| search_input.set(Some(e.data())),
                             oninput: move |e| search.set(e.value()),
                         }
                         span { class: "text-neutral-600", SearchIcon {} }
@@ -441,5 +508,5 @@ pub fn Home(
                 }
             }
         }
-    }
+    })
 }
