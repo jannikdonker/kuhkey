@@ -133,7 +133,11 @@ pub fn Home(
 
     if show_settings() {
         return rsx! {
-            Settings { on_back: move |_| show_settings.set(false) }
+            Settings {
+                on_back: move |_| show_settings.set(false),
+                vault_name: vault_name.to_string(),
+                entry_count: vault_entries.len(),
+            }
         };
     }
 
