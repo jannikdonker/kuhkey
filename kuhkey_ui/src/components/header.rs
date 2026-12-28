@@ -1,4 +1,3 @@
-use super::login::load_vaults;
 use crate::images::{LOGO, WORDMARK};
 use crate::shared::{GeneratorIcon, IconButton, LockIcon, SelectOption, SettingsIcon, VaultSelect};
 use dioxus::prelude::*;
@@ -14,7 +13,16 @@ pub fn Header(
     on_generator: EventHandler<()>,
     on_lock: EventHandler<()>,
 ) -> Element {
-    let vaults_resource = use_resource(load_vaults);
+    let vaults_resource = use_resource(|| async {
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            kuhkey_core::get_vaults_async(None).await
+        }
+        #[cfg(target_arch = "wasm32")]
+        {
+            kuhkey_core::get_vaults_sync(None)
+        }
+    });
     let vaults = match &*vaults_resource.read() {
         Some(Ok(loaded)) => loaded
             .iter()

@@ -1,5 +1,3 @@
-use std::ffi::OsStr;
-
 use crate::shared::{SelectOption, SpinnerIcon, VaultSelect};
 use dioxus::prelude::*;
 use kuhkey_core::{APP_ID, VaultLocked, VaultUnlocked};
@@ -15,70 +13,6 @@ fn FieldLable(text: String) -> Element {
 struct LogInProps {
     unlocked_vault: VaultUnlocked,
     vault_key: [u8; 32],
-}
-
-/// Returns all the vaults in the data dir of the user
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) async fn load_vaults() -> Result<Vec<VaultLocked>> {
-    let data_dir = dirs::data_dir().context("Could not find data directory")?;
-    let vaults_dir = data_dir.join(APP_ID);
-
-    let mut vaults = Vec::new();
-    if !vaults_dir.exists() {
-        return Ok(vaults);
-    }
-
-    let mut entries = tokio::fs::read_dir(&vaults_dir).await?;
-
-    while let Some(entry) = entries.next_entry().await? {
-        let vault_path = entry.path();
-
-        let Some(extension) = vault_path.extension() else {
-            continue;
-        };
-
-        if extension != OsStr::new("barn") {
-            continue;
-        }
-
-        let Ok(vault) = VaultLocked::async_read_from_disk(&vault_path).await else {
-            // TODO: Once we have the ui for error reporting we can display that here
-            info!("Invalid vault read: `{vault_path:?}`");
-            continue;
-        };
-        vaults.push(vault);
-    }
-
-    Ok(vaults)
-}
-
-#[cfg(target_arch = "wasm32")]
-pub(crate) async fn load_vaults() -> Result<Vec<VaultLocked>> {
-    let data_dir = dirs::data_dir().context("Could not find data directory")?;
-    let vaults_dir = data_dir.join(APP_ID);
-
-    let mut vaults = Vec::new();
-    if !vaults_dir.exists() {
-        return Ok(vaults);
-    }
-
-    for entry in std::fs::read_dir(&vaults_dir)? {
-        let entry = entry?;
-        let vault_path = entry.path();
-
-        let Some(extension) = vault_path.extension() else {
-            continue;
-        };
-
-        if extension != OsStr::new("barn") {
-            continue;
-        }
-
-        let vault = VaultLocked::read_from_disk(&vault_path)?;
-        vaults.push(vault);
-    }
-
-    Ok(vaults)
 }
 
 /// Returns the unlocked vault
@@ -133,11 +67,11 @@ pub fn Login(
     let vaults_resource = use_resource(move || async move {
         #[cfg(not(target_arch = "wasm32"))]
         {
-            load_vaults().await
+            kuhkey_core::get_vaults_async(None).await
         }
         #[cfg(target_arch = "wasm32")]
         {
-            load_vaults().await
+            kuhkey_core::get_vaults_sync(None)
         }
     });
 
