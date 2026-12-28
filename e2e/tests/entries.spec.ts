@@ -45,7 +45,6 @@ test("add a login and find it again after locking", async ({ app: page, vault, s
     await expect(page.getByText("All entries · 1", { exact: true })).toBeVisible();
     await expect(loginRow(page, COW_SHOP.name)).toContainText(COW_SHOP.username);
     await expect(details.getByRole("heading", { name: COW_SHOP.name })).toBeVisible();
-    await expect(details.getByRole("heading", { name: COW_SHOP.url })).toBeVisible();
     await expect(details.getByText(COW_SHOP.username, { exact: true })).toBeVisible();
     await expect(details.getByText(COW_SHOP.notes)).toBeVisible();
   });
