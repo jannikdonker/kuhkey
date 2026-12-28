@@ -1,8 +1,6 @@
 use anyhow::Result;
 use clap::Args;
-use kuhkey_core::VaultHeader;
-
-use super::load_vaults;
+use kuhkey_core::{VaultHeader, get_vaults_sync};
 
 #[derive(Debug, Default, Args)]
 pub struct ListArgs {
@@ -21,7 +19,7 @@ pub struct ListArgs {
 
 impl ListArgs {
     pub fn run(self) -> Result<()> {
-        let vaults = load_vaults()?;
+        let vaults = get_vaults_sync(None)?;
 
         if vaults.is_empty() {
             println!("No vaults found.");
@@ -29,7 +27,7 @@ impl ListArgs {
         }
 
         for vault in vaults {
-            println!("{}", self.format_vault(vault.get_header()));
+            println!("{}", self.format_vault(&vault));
         }
 
         Ok(())

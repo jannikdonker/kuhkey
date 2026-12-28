@@ -2,14 +2,12 @@ use anyhow::{Context, Result, bail};
 use clap::Args;
 use colored::Colorize;
 use kuhkey_core::{
-    VaultLocked,
+    APP_ID, VaultHeader, VaultLocked, get_vaults_sync,
     session::{DEFAULT_SESSION_TTL, SESSION_ENV_VAR, Session},
 };
 use std::time::Duration;
 use uuid::Uuid;
 use zeroize::Zeroizing;
-
-use super::load_vaults;
 
 // max for --ttl, 24h
 const MAX_TTL_MINUTES: u64 = 1440;
@@ -27,12 +25,14 @@ pub struct UnlockArgs {
 impl UnlockArgs {
     /// Unlock the vault, create a split session, and print the `export` command for the shell.
     pub fn run(self) -> Result<()> {
-        let vaults = load_vaults()?;
+        let vaults = get_vaults_sync(None)?;
         if vaults.is_empty() {
             bail!("No vaults found. Create one with `vault create` first.");
         }
 
-        let vault = find_vault(&vaults, self.vault)?;
+        let id = find_vault(&vaults, self.vault)?.get_id();
+        let data_dir = dirs::data_dir().context("Could not find data directory")?;
+        let vault = VaultLocked::read_from_disk(&data_dir.join(APP_ID).join(format!("{id}.barn")))?;
 
         eprintln!("Master password for {}:", vault.get_name());
         let password = Zeroizing::new(rpassword::read_password()?);
@@ -61,11 +61,11 @@ impl UnlockArgs {
 
 /// Looks up a vault by name first and then UUID.
 /// Errors if more than one vault has the given name.
-fn find_vault(vaults: &[VaultLocked], query: String) -> Result<&VaultLocked> {
+fn find_vault(vaults: &[VaultHeader], query: String) -> Result<&VaultHeader> {
     let query = query.trim();
     let name = query.to_lowercase();
 
-    let matches: Vec<&VaultLocked> = vaults
+    let matches: Vec<&VaultHeader> = vaults
         .iter()
         .filter(|v| v.get_name().trim().to_lowercase() == name)
         .collect();
@@ -110,17 +110,14 @@ mod tests {
         args: UnlockArgs,
     }
 
-    /// Builds a locked vault without running Argon2.
-    fn locked(name: &str) -> VaultLocked {
-        VaultUnlocked::new(name)
-            .unwrap()
-            .lock_with_key(&[0; 32])
-            .unwrap()
+    /// Builds a vault header without running Argon2.
+    fn header(name: &str) -> VaultHeader {
+        VaultUnlocked::new(name).unwrap().get_header().clone()
     }
 
     #[test]
     fn find_vault_by_name_and_id() {
-        let vaults = [locked("Personal"), locked("Work")];
+        let vaults = [header("Personal"), header("Work")];
         let personal = *vaults[0].get_id();
         let work = *vaults[1].get_id();
 
@@ -138,7 +135,7 @@ mod tests {
 
     #[test]
     fn find_vault_errors_on_duplicate_names() {
-        let vaults = [locked("Personal"), locked("Personal")];
+        let vaults = [header("Personal"), header("Personal")];
         let first = *vaults[0].get_id();
         let second = *vaults[1].get_id();
 
@@ -159,7 +156,7 @@ mod tests {
 
     #[test]
     fn find_vault_ignores_case_and_whitespace() {
-        let vaults = [locked("Personal"), locked("Ärztekammer ")];
+        let vaults = [header("Personal"), header("Ärztekammer ")];
         let personal = *vaults[0].get_id();
         let doctor = *vaults[1].get_id();
 
@@ -178,14 +175,14 @@ mod tests {
 
     #[test]
     fn find_vault_errors_on_names_differing_only_in_case() {
-        let vaults = [locked("Personal"), locked("personal")];
+        let vaults = [header("Personal"), header("personal")];
 
         assert!(find_vault(&vaults, "Personal".into()).is_err());
     }
 
     #[test]
     fn find_vault_accepts_any_uuid_format() {
-        let vaults = [locked("Personal")];
+        let vaults = [header("Personal")];
         let id = *vaults[0].get_id();
 
         for query in [
@@ -205,9 +202,9 @@ mod tests {
 
     #[test]
     fn find_vault_prefers_name_over_id() {
-        let target = locked("Target");
+        let target = header("Target");
         let id = target.get_id().to_string();
-        let vaults = [target, locked(&id)];
+        let vaults = [target, header(&id)];
         let by_name = *vaults[1].get_id();
 
         assert_eq!(find_vault(&vaults, id).unwrap().get_id(), &by_name);
