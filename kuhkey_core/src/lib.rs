@@ -56,18 +56,17 @@ pub fn get_vaults_sync(path: Option<&Path>) -> Result<Vec<VaultHeader>> {
             .join(APP_ID),
     };
 
-    let entries = std::fs::read_dir(&path)?;
-
     let mut vaults = Vec::new();
-    for entry in entries {
+    // no dir yet (e.g. fresh install) just means no vaults
+    if !path.exists() {
+        return Ok(vaults);
+    }
+
+    for entry in std::fs::read_dir(&path)? {
         let entry_path = entry?.path();
         if entry_path.extension().is_some_and(|e| e == "barn") && entry_path.is_file() {
             vaults.push(VaultHeader::read_from_disk(&entry_path)?);
         }
-    }
-
-    if vaults.is_empty() {
-        bail!("No vaults found")
     }
 
     Ok(vaults)
