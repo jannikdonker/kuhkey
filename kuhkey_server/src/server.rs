@@ -337,30 +337,21 @@ async fn db_get_user_vault_with_name(
     Json(vaultname): Json<String>,
 ) -> Result<Json<Vec<u8>>, StatusCode> {
     let user_vault_dir = PathBuf::from(BASE_VAULT_PATH).join(&auth.user_id);
-    let mut entries = tokio::fs::read_dir(&user_vault_dir)
+    let headers = kuhkey_core::get_vaults_async(Some(&user_vault_dir))
         .await
-        .map_err(|_| StatusCode::NOT_FOUND)?;
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
-    while let Some(entry) = entries
-        .next_entry()
+    // only read the whole file if the name matches
+    let header = headers
+        .iter()
+        .find(|header| header.get_name() == vaultname)
+        .ok_or(StatusCode::NOT_FOUND)?;
+
+    let vault_path = user_vault_dir.join(format!("{}.{FILE_EXTENSION}", header.get_id()));
+    let vault_bytes = tokio::fs::read(&vault_path)
         .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-    {
-        let vault_path = entry.path();
-        let header = kuhkey_core::VaultHeader::async_read_from_disk(&vault_path)
-            .await
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-
-        // only read the whole file if the name matches
-        if header.get_name() == &vaultname {
-            let vault_bytes = tokio::fs::read(&vault_path)
-                .await
-                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-            return Ok(Json(vault_bytes));
-        }
-    }
-
-    Err(StatusCode::NOT_FOUND)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(vault_bytes))
 }
 
 /// GET /api/v1/get_all_vaults_from_user
@@ -368,39 +359,18 @@ async fn db_get_all_vaults_from_user(
     auth: AuthUser,
 ) -> Result<Json<Vec<VaultNameIdPair>>, StatusCode> {
     let vault_path = PathBuf::from(BASE_VAULT_PATH).join(&auth.user_id);
-    let mut entries = tokio::fs::read_dir(&vault_path)
+    let headers = kuhkey_core::get_vaults_async(Some(&vault_path))
         .await
-        .map_err(|_| StatusCode::NOT_FOUND)?;
-    let mut user_vaults = Vec::new();
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
-    while let Some(entry) = entries
-        .next_entry()
-        .await
-        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
-    {
-        let entry_path = entry.path();
-        let is_file = tokio::fs::metadata(&entry_path)
-            .await
-            .map(|file| file.is_file())
-            .unwrap_or(false);
-
-        // Safety check so we only try to read files
-        // This should never not be true!
-        if !is_file {
-            eprintln!("[INFO]: Tried to read something different than a file!");
-            continue;
-        }
-
-        let header = kuhkey_core::VaultHeader::async_read_from_disk(&entry_path)
-            .await
-            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-
-        user_vaults.push(VaultNameIdPair {
+    let user_vaults = headers
+        .iter()
+        .map(|header| VaultNameIdPair {
             vault_id: header.get_id().to_string(),
             vault_name: header.get_name().to_string(),
             entries_count: header.get_entries_count(),
-        });
-    }
+        })
+        .collect();
 
     Ok(Json(user_vaults))
 }
