@@ -46,6 +46,7 @@ test("add a login and find it again after locking", async ({ app: page, vault, s
     await expect(loginRow(page, COW_SHOP.name)).toContainText(COW_SHOP.username);
     await expect(details.getByRole("heading", { name: COW_SHOP.name })).toBeVisible();
     await expect(details.getByText(COW_SHOP.username, { exact: true })).toBeVisible();
+    await expect(details.getByText(COW_SHOP.url, { exact: true })).toBeVisible();
     await expect(details.getByText(COW_SHOP.notes)).toBeVisible();
   });
 
@@ -71,7 +72,7 @@ test("add a login and find it again after locking", async ({ app: page, vault, s
 
 test("edit a login and ask before deleting it", async ({ app: page, vault, step }) => {
   const details = page.getByRole("main");
-  const editBtn = details.getByRole("button", { name: "edit", exact: true });
+  const editBtn = details.getByRole("button", { name: "Edit", exact: true });
   const saveBtn = page.getByRole("button", { name: "Save", exact: true });
   const cancelBtn = page.getByRole("button", { name: "Cancel" });
   const deleteBtn = page.getByRole("button", { name: "Delete" });
