@@ -459,6 +459,7 @@ pub fn Home(
                             };
 
                         }
+                        show_password.set(false);
                         deleting.set(None)
                     },
                 }
