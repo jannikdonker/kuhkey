@@ -1,9 +1,27 @@
+mod native_host;
+mod register;
+
 use dioxus::desktop::{Config, LogicalSize, WindowBuilder, icon_from_memory};
 use dioxus::prelude::*;
 
 const TAILWIND_CSS: Asset = asset!("/assets/tailwind.css");
 
 fn main() {
+    // Chrome starts us with the address of the extension as first argument.
+    // Then we only answer its message and don't open a window.
+    let first_arg = std::env::args().nth(1).unwrap_or_default();
+    if first_arg.starts_with("chrome-extension://") {
+        if let Err(error) = native_host::run() {
+            eprintln!("Could not answer the extension: {error}");
+        }
+        return;
+    }
+
+    // Not important enough to stop the app from starting
+    if let Err(error) = register::register() {
+        eprintln!("Could not connect the browser extension: {error}");
+    }
+
     let icon = icon_from_memory(include_bytes!("../../assets/icons/icon-light-512.png"))
         .expect("kuhkey icon png is broken");
     let window = WindowBuilder::new()
