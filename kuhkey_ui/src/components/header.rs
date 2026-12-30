@@ -19,8 +19,8 @@ pub fn Header(
         Some(Ok(loaded)) => loaded
             .iter()
             .map(|v| SelectOption {
-                label: v.get_name().to_string(),
-                value: v.get_id().to_string(),
+                label: v.name.clone(),
+                value: v.id.clone(),
             })
             .collect(),
         _ => Vec::new(),

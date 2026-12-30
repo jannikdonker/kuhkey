@@ -1,13 +1,23 @@
 use dioxus::prelude::*;
-use kuhkey_core::{Entry, VaultLocked, VaultUnlocked};
+use kuhkey_core::{Entry, VaultUnlocked};
+use serde::Deserialize;
 
 #[cfg(not(target_arch = "wasm32"))]
-use kuhkey_core::APP_ID;
+use kuhkey_core::{APP_ID, VaultLocked};
 #[cfg(not(target_arch = "wasm32"))]
 use std::{ffi::OsStr, path::PathBuf};
 
 #[cfg(target_arch = "wasm32")]
-use dioxus::core::bail;
+mod browser;
+#[cfg(target_arch = "wasm32")]
+pub use browser::{list_vaults, read_vault, save_vault};
+
+/// What we know about a vault without unlocking it
+#[derive(Deserialize)]
+pub struct VaultInfo {
+    pub id: String,
+    pub name: String,
+}
 
 /// Adds the entry to the vault, or updates it if it already exists, and saves the vault
 pub async fn save_entry(vault: &mut VaultUnlocked, key: &[u8; 32], entry: Entry) -> Result<()> {
@@ -26,9 +36,9 @@ fn vaults_dir() -> Result<PathBuf> {
     Ok(data_dir.join(APP_ID))
 }
 
-/// Returns all vaults of the user, still locked
+/// Returns all vaults of the user
 #[cfg(not(target_arch = "wasm32"))]
-pub async fn list_vaults() -> Result<Vec<VaultLocked>> {
+pub async fn list_vaults() -> Result<Vec<VaultInfo>> {
     let mut vaults = Vec::new();
 
     let dir = vaults_dir()?;
@@ -44,7 +54,10 @@ pub async fn list_vaults() -> Result<Vec<VaultLocked>> {
         }
 
         match VaultLocked::async_read_from_disk(&path).await {
-            Ok(vault) => vaults.push(vault),
+            Ok(vault) => vaults.push(VaultInfo {
+                id: vault.get_id().to_string(),
+                name: vault.get_name().to_string(),
+            }),
             // TODO: Once we have the ui for error reporting we can display that here
             Err(_) => info!("Invalid vault read: `{path:?}`"),
         }
@@ -66,21 +79,4 @@ pub async fn read_vault(vault_id: &str) -> Result<VaultLocked> {
 pub async fn save_vault(vault: &VaultLocked) -> Result<()> {
     vault.async_write_to_disk(None).await?;
     Ok(())
-}
-
-// TODO (#267): get the vaults from the desktop app, until then these only return an error
-
-#[cfg(target_arch = "wasm32")]
-pub async fn list_vaults() -> Result<Vec<VaultLocked>> {
-    bail!("The extension can't list vaults yet")
-}
-
-#[cfg(target_arch = "wasm32")]
-pub async fn read_vault(_vault_id: &str) -> Result<VaultLocked> {
-    bail!("The extension can't read vaults yet")
-}
-
-#[cfg(target_arch = "wasm32")]
-pub async fn save_vault(_vault: &VaultLocked) -> Result<()> {
-    bail!("The extension can't save vaults yet")
 }

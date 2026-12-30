@@ -8,6 +8,7 @@ kuhkey_core = { path = "../kuhkey_core" }
 dioxus = { version = "0.7" }
 psl = "2"
 dirs = "7.0.0"
+serde = { version = "1", features = ["derive"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 tokio = { version = "1.54.1", features = ["rt", "fs", "io-util", "rt-multi-thread"] }
@@ -15,3 +16,9 @@ tokio = { version = "1.54.1", features = ["rt", "fs", "io-util", "rt-multi-threa
 # Wasm builds need a source of randomness
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 uuid = { version = "1.29.3", features = ["js"] }
+# To talk to the desktop app
+base64 = "0.23.1"
+js-sys = "0.3"
+serde_json = "1.0.157"
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"

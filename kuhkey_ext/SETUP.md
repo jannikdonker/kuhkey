@@ -47,6 +47,15 @@ npm run dev
 
 `web/wasm/`, `node_modules/` and `.output/` are not in Git and have to be generated on every machine.
 
+## Connect to the desktop app
+
+The extension shows the same vaults as the desktop app and the CLI. It can't open files itself, so it asks the desktop app for them (Chrome calls this [native messaging](https://developer.chrome.com/docs/extensions/develop/concepts/native-messaging)).
+
+Start the desktop app once, it then registers itself with Chrome. It doesn't have to stay open. This only works in Google Chrome for now.
+
+- Extension side: `kuhkey_ui/src/storage/browser.rs`
+- Desktop side: `kuhkey_desktop/src/native_host.rs` (answers the messages) and `register.rs` (tells Chrome where the app is)
+
 ## Workflow
 
 - Changes in `web/`: reload automatically.
@@ -55,6 +64,7 @@ npm run dev
 
 ## Troubleshooting
 
+- **`Open the KuhKey desktop app once to connect`**: start the desktop app once, then open the popup again. If it still shows up, check that the ID in `chrome://extensions` is the `EXTENSION_ID` from `kuhkey_desktop/src/register.rs`.
 - **`can't find library`**: `src/lib.rs` is missing.
 - **`command not found` / `not recognized`**: tool not installed, or terminal not reopened.
 - **`Could not read package.json`**: `npm` run in the wrong folder; it must run in `web/`.

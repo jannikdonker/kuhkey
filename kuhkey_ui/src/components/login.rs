@@ -63,8 +63,8 @@ pub fn Login(
         }
         Some(Ok(loaded_vaults)) => {
             vaults.extend(loaded_vaults.iter().map(|v| SelectOption {
-                label: v.get_name().to_string(),
-                value: v.get_id().to_string(),
+                label: v.name.clone(),
+                value: v.id.clone(),
             }));
         }
     }
@@ -137,6 +137,10 @@ pub fn Login(
                         on_open_file: move |_| {
                             //TODO: kuhkey_core, pick a vault file and open it
                         },
+                    }
+                    // e.g. the extension can't reach the desktop app
+                    if let Some(Err(error)) = &*vaults_resource.read() {
+                        p { class: "text-xs font-medium text-error", "{error}" }
                     }
                 }
 
