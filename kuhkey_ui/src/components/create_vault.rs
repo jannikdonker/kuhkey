@@ -1,4 +1,5 @@
 use crate::shared::{BackIcon, CheckIcon, FieldLable, Input, PasswordInput, SpinnerIcon};
+use crate::storage;
 use dioxus::prelude::*;
 use kuhkey_core::VaultUnlocked;
 use kuhkey_core::strength::{password_strength, strength_text};
@@ -14,25 +15,17 @@ fn bar_class(piece: i32, points: i32) -> String {
     }
 }
 
-#[cfg(not(target_arch = "wasm32"))]
-async fn create_vault(vault_name: String, vault_password: String) -> Option<()> {
-    let vault = VaultUnlocked::new(&vault_name).ok()?;
-    // Lock the vault in a seperate thread so the UI does not freeze
-    let vault_locked = tokio::task::spawn_blocking(move || vault.lock(&vault_password))
-        .await
-        .ok()?
-        .ok()?;
-    vault_locked.async_write_to_disk(None).await.ok()?;
-    Some(())
-}
+async fn create_vault(vault_name: String, vault_password: String) -> Result<()> {
+    let vault = VaultUnlocked::new(&vault_name)?;
 
-#[cfg(target_arch = "wasm32")]
-fn create_vault(vault_name: String, vault_password: String) -> Option<()> {
-    let vault = VaultUnlocked::new(&vault_name).ok()?;
+    // Lock the vault in a separate thread so the UI does not freeze
+    #[cfg(not(target_arch = "wasm32"))]
+    let locked_vault = tokio::task::spawn_blocking(move || vault.lock(&vault_password)).await??;
 
-    let vault_locked = vault.lock(&vault_password).ok()?;
-    vault_locked.write_to_disk(None).ok()?;
-    Some(())
+    #[cfg(target_arch = "wasm32")]
+    let locked_vault = vault.lock(&vault_password)?;
+
+    storage::save_vault(&locked_vault).await
 }
 
 #[component]
@@ -73,15 +66,11 @@ pub fn CreateVault(on_back: EventHandler<()>) -> Element {
                         let vault_password = password.read().clone();
 
                         spawn(async move {
-                            #[cfg(not(target_arch = "wasm32"))]
                             let result = create_vault(vault_name, vault_password).await;
-
-                            #[cfg(target_arch = "wasm32")]
-                            let result = create_vault(vault_name, vault_password);
 
                             creating_vault.set(false);
 
-                            if result.is_some() {
+                            if result.is_ok() {
                                 on_back.call(());
                             } else {
                                 info!("Something went wrong...!");

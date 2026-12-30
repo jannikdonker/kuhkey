@@ -9,6 +9,7 @@ use crate::shared::{
     CloseIcon, CopyIcon, ExternalLinkIcon, EyeIcon, EyeOffIcon, GeneratorIcon, PencilIcon,
     PlusIcon, SearchIcon,
 };
+use crate::storage;
 use dioxus::prelude::*;
 use kuhkey_core::generator::{PassphraseOptions, PasswordOptions, UsernameOptions};
 use kuhkey_core::{Entry, VaultUnlocked};
@@ -23,29 +24,6 @@ fn format_days_ago(secs: u64) -> String {
         1 => "yesterday".to_string(),
         n => format!("{n} days ago"),
     }
-}
-
-// Not async because I don't have time for it rn and we can always change it later
-//
-// this is a big TODO!
-fn vault_add_entry_and_update(
-    vault: &mut VaultUnlocked,
-    key: &[u8; 32],
-    new_entry: &Entry,
-) -> Result<()> {
-    let entry_id = new_entry.get_id();
-
-    if let Some(existing) = vault.get_entry_mut(entry_id) {
-        // The entry does already exist, update it
-        *existing = new_entry.clone();
-    } else {
-        vault.add_entry(new_entry.clone())?;
-    }
-
-    let locked = vault.lock_with_key(key)?;
-    locked.write_to_disk(None)?;
-
-    Ok(())
 }
 
 #[component]
@@ -98,16 +76,25 @@ pub fn Home(
                 can_delete,
                 // Click on the new entry button
                 on_save: move |updated: Entry| {
-                    let mut guard = vault_session.write();
-                    if let Some((vault, key)) = guard.as_mut() {
-                      let _ = vault_add_entry_and_update(vault, key, &updated);
-                      if selected().is_none() {
-                          selected.set(Some(vault.get_entries().len().saturating_sub(1)));
-                      }
-                    }
+                    let Some((mut vault, key)) = vault_session() else {
+                        return;
+                    };
+                    let entry_id = *updated.get_id();
 
-                  show_password.set(false);
-                  editing.set(None);
+                    spawn(async move {
+                        match storage::save_entry(&mut vault, &key, updated).await {
+                            Ok(()) => {
+                                // Select the entry that was just saved
+                                let position = vault.get_entries().iter().position(|e| e.get_id() == &entry_id);
+                                selected.set(position);
+                                vault_session.set(Some((vault, key)));
+                                show_password.set(false);
+                                editing.set(None);
+                            }
+                            // The form stays open, so nothing you typed gets lost
+                            Err(error) => warn!("Could not save the entry: {error}"),
+                        }
+                    });
                 },
                 on_cancel: move |_| editing.set(None),
                 // go back to the entry and ask there

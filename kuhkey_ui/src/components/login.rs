@@ -1,8 +1,7 @@
-use std::ffi::OsStr;
-
 use crate::shared::{SelectOption, SpinnerIcon, VaultSelect};
+use crate::storage;
 use dioxus::prelude::*;
-use kuhkey_core::{APP_ID, VaultLocked, VaultUnlocked};
+use kuhkey_core::{VaultLocked, VaultUnlocked};
 
 // label above a field
 #[component]
@@ -17,107 +16,27 @@ struct LogInProps {
     vault_key: [u8; 32],
 }
 
-/// Returns all the vaults in the data dir of the user
-#[cfg(not(target_arch = "wasm32"))]
-pub(crate) async fn load_vaults() -> Result<Vec<VaultLocked>> {
-    let data_dir = dirs::data_dir().context("Could not find data directory")?;
-    let vaults_dir = data_dir.join(APP_ID);
+/// Unlocks the vault with the master password. This is slow on purpose (Argon2).
+fn unlock_vault(locked_vault: VaultLocked, password: &str) -> Result<LogInProps> {
+    let vault_key = *locked_vault.derive_key(password)?;
+    let unlocked_vault = locked_vault.unlock_with_key(&vault_key)?;
 
-    let mut vaults = Vec::new();
-    if !vaults_dir.exists() {
-        return Ok(vaults);
-    }
-
-    let mut entries = tokio::fs::read_dir(&vaults_dir).await?;
-
-    while let Some(entry) = entries.next_entry().await? {
-        let vault_path = entry.path();
-
-        let Some(extension) = vault_path.extension() else {
-            continue;
-        };
-
-        if extension != OsStr::new("barn") {
-            continue;
-        }
-
-        let Ok(vault) = VaultLocked::async_read_from_disk(&vault_path).await else {
-            // TODO: Once we have the ui for error reporting we can display that here
-            info!("Invalid vault read: `{vault_path:?}`");
-            continue;
-        };
-        vaults.push(vault);
-    }
-
-    Ok(vaults)
-}
-
-#[cfg(target_arch = "wasm32")]
-pub(crate) async fn load_vaults() -> Result<Vec<VaultLocked>> {
-    let data_dir = dirs::data_dir().context("Could not find data directory")?;
-    let vaults_dir = data_dir.join(APP_ID);
-
-    let mut vaults = Vec::new();
-    if !vaults_dir.exists() {
-        return Ok(vaults);
-    }
-
-    for entry in std::fs::read_dir(&vaults_dir)? {
-        let entry = entry?;
-        let vault_path = entry.path();
-
-        let Some(extension) = vault_path.extension() else {
-            continue;
-        };
-
-        if extension != OsStr::new("barn") {
-            continue;
-        }
-
-        let vault = VaultLocked::read_from_disk(&vault_path)?;
-        vaults.push(vault);
-    }
-
-    Ok(vaults)
+    Ok(LogInProps {
+        unlocked_vault,
+        vault_key,
+    })
 }
 
 /// Returns the unlocked vault
-#[cfg(not(target_arch = "wasm32"))]
-async fn try_unlock_vault(vault_uuid: String, password: String) -> Option<LogInProps> {
-    let data_dir = dirs::data_dir()
-        .context("Could not find data directory")
-        .ok()?;
-    let vaults_dir = data_dir.join(APP_ID);
-    let vault_path = vaults_dir.join(&format!("{}.barn", vault_uuid));
-    let locked_vault = VaultLocked::async_read_from_disk(&vault_path).await.ok()?;
-    let vault_key = *locked_vault.derive_key(&password).ok()?;
+async fn try_unlock_vault(vault_uuid: String, password: String) -> Result<LogInProps> {
+    let locked_vault = storage::read_vault(&vault_uuid).await?;
+
     // Unlock the vault in a separate thread so the UI does not freeze
-    let unlocked_vault = tokio::task::spawn_blocking(move || locked_vault.unlock(&password))
-        .await
-        .ok()?
-        .ok()?;
+    #[cfg(not(target_arch = "wasm32"))]
+    return tokio::task::spawn_blocking(move || unlock_vault(locked_vault, &password)).await?;
 
-    Some(LogInProps {
-        unlocked_vault,
-        vault_key,
-    })
-}
-
-#[cfg(target_arch = "wasm32")]
-fn try_unlock_vault(vault_uuid: String, password: String) -> Option<LogInProps> {
-    let data_dir = dirs::data_dir()
-        .context("Could not find data directory")
-        .ok()?;
-    let vaults_dir = data_dir.join(APP_ID);
-    let vault_path = vaults_dir.join(&format!("{}.barn", vault_uuid));
-    let locked_vault = VaultLocked::read_from_disk(&vault_path).ok()?;
-    let vault_key = *locked_vault.derive_key(&password).ok()?;
-    let unlocked_vault = locked_vault.unlock(&password).ok()?;
-
-    Some(LogInProps {
-        unlocked_vault,
-        vault_key,
-    })
+    #[cfg(target_arch = "wasm32")]
+    return unlock_vault(locked_vault, &password);
 }
 
 #[component]
@@ -130,16 +49,7 @@ pub fn Login(
     let mut show_password = use_signal(|| false);
     let mut vault = use_signal(move || initial_vault); // uuid of the selected vault
     let mut unlocking_vault = use_signal(|| false);
-    let vaults_resource = use_resource(move || async move {
-        #[cfg(not(target_arch = "wasm32"))]
-        {
-            load_vaults().await
-        }
-        #[cfg(target_arch = "wasm32")]
-        {
-            load_vaults().await
-        }
-    });
+    let vaults_resource = use_resource(storage::list_vaults);
 
     let mut vaults: Vec<SelectOption> = Vec::new();
     let mut select_placeholder = "Select vault";
@@ -195,15 +105,11 @@ pub fn Login(
                     }
 
                     spawn(async move {
-                        #[cfg(not(target_arch = "wasm32"))]
                         let unlocked_result = try_unlock_vault(vault_uuid, password).await;
-
-                        #[cfg(target_arch = "wasm32")]
-                        let unlocked_result = try_unlock_vault(vault_uuid, password);
 
                         unlocking_vault.set(false);
 
-                        if let Some(props) = unlocked_result {
+                        if let Ok(props) = unlocked_result {
                             let vault = props.unlocked_vault;
                             let key = props.vault_key;
                             on_login.call((vault, key));

@@ -676,6 +676,7 @@ impl VaultLocked {
 }
 
 /// A decrypted vault holding its header and plaintext entries in memory.
+#[derive(Clone)]
 pub struct VaultUnlocked {
     header: VaultHeader,
     entries: Vec<Entry>,

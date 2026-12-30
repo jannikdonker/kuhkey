@@ -1,6 +1,7 @@
 mod components;
 mod images;
 pub mod shared;
+mod storage;
 
 use components::create_vault::CreateVault;
 use components::home::Home;
