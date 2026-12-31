@@ -37,7 +37,8 @@ export async function createVault(page: Page, vault: string) {
 
 export async function pickVault(page: Page, vault: string) {
   await page.getByRole("button", { name: "Select vault" }).click();
-  await page.getByRole("button", { name: vault, exact: true }).click();
+  // not exact, the entry count is also in the button
+  await page.getByRole("button", { name: vault }).click();
 }
 
 export async function unlockVault(page: Page, vault: string) {

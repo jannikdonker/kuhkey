@@ -1,5 +1,18 @@
-use crate::shared::{ChevronDownIcon, ExternalLinkIcon, LockIcon, PlusIcon, SelectOption};
+use crate::shared::{ChevronDownIcon, ExternalLinkIcon, LockIcon, PlusIcon};
 use dioxus::prelude::*;
+
+#[derive(Clone, PartialEq)]
+pub struct VaultOption {
+    pub label: String, // vault name
+    pub value: String, // vault uuid
+    pub entries: u32,
+}
+
+fn entries_text(entries: u32, unlocked: bool) -> String {
+    let word = if entries == 1 { "entry" } else { "entries" };
+    let state = if unlocked { " · unlocked" } else { "" };
+    format!("{entries} {word}{state}")
+}
 
 // one row in the menu
 const ITEM: &str = "flex w-full items-center gap-2.5 px-2.5 rounded-[10px] text-[13px] text-card-fg text-left cursor-pointer outline-none hover:bg-accent-faint focus-visible:bg-accent-faint";
@@ -7,7 +20,7 @@ const ITEM: &str = "flex w-full items-center gap-2.5 px-2.5 rounded-[10px] text-
 #[component]
 pub fn VaultSelect(
     value: String,                  // uuid
-    vaults: Vec<SelectOption>,      // label
+    vaults: Vec<VaultOption>,       // label + entry count
     onchange: EventHandler<String>, // gives back the uuid
     on_create: EventHandler<()>,
     on_open_file: EventHandler<()>,
@@ -79,7 +92,12 @@ pub fn VaultSelect(
                             } else {
                                 span { class: "flex shrink-0 text-muted", LockIcon {} }
                             }
-                            span { class: "flex-1 min-w-0 truncate", "{vault.label}" }
+                            span { class: "flex flex-1 min-w-0 flex-col",
+                                span { class: "leading-[normal] truncate", "{vault.label}" }
+                                span { class: "text-[11px] leading-[normal] font-normal text-muted truncate",
+                                    {entries_text(vault.entries, unlocked && vault.value == value)}
+                                }
+                            }
                         }
                     }
 
