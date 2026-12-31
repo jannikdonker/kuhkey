@@ -9,6 +9,7 @@ use crate::shared::{
     CloseIcon, CopyIcon, ExternalLinkIcon, EyeIcon, EyeOffIcon, GeneratorIcon, PencilIcon,
     PlusIcon, SearchIcon,
 };
+use dioxus::core::bail;
 use dioxus::prelude::*;
 use kuhkey_core::generator::{PassphraseOptions, PasswordOptions, UsernameOptions};
 use kuhkey_core::{Entry, VaultUnlocked};
@@ -41,6 +42,19 @@ fn vault_add_entry_and_update(
     } else {
         vault.add_entry(new_entry.clone())?;
     }
+
+    let locked = vault.lock_with_key(key)?;
+    locked.write_to_disk(None)?;
+
+    Ok(())
+}
+
+fn delete_entry(vault: &mut VaultUnlocked, key: &[u8; 32], entry: &Entry) -> Result<()> {
+    let entry_id = entry.get_id();
+
+    let Some(_) = vault.remove_entry(entry_id) else {
+        bail!("Tried to remove selected entry but it did not exist!");
+    };
 
     let locked = vault.lock_with_key(key)?;
     locked.write_to_disk(None)?;
@@ -436,8 +450,18 @@ pub fn Home(
                     name: entry.get_name(),
                     vault: vault_name.to_string(),
                     on_cancel: move |_| deleting.set(None),
-                    //TODO: really delete the entry, for now this only closes the popup
-                    on_delete: move |_| deleting.set(None),
+                    on_delete: move |_| {
+                        let mut guard = vault_session.write();
+                        if let Some((vault, key)) = guard.as_mut() {
+                            let Ok(_) = delete_entry(vault, key, &entry) else {
+                                warn!("Failed to remove entry!");
+                                return;
+                            };
+
+                        }
+                        show_password.set(false);
+                        deleting.set(None)
+                    },
                 }
             }
         }
