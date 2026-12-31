@@ -3413,6 +3413,7 @@ name = "kuhkey_server"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "argon2",
  "axum",
  "kuhkey_core",
  "maxminddb",

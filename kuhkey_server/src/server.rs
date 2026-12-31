@@ -1,3 +1,4 @@
+use argon2::{Argon2, PasswordHasher};
 use axum::{
     Json, Router,
     extract::{ConnectInfo, FromRef, FromRequestParts, Request, State},
@@ -184,6 +185,11 @@ pub struct CreateUserResponse {
     pub user_id: String,
 }
 
+#[derive(Serialize, Deserialize, Zeroize, ZeroizeOnDrop)]
+pub struct LoginResponse {
+    pub auth_token: String,
+}
+
 /// POST /api/v1/create_tables
 async fn db_create_tables(State(state): State<AppState>) -> Result<StatusCode, StatusCode> {
     let conn = state.connection.lock().unwrap();
@@ -193,6 +199,7 @@ async fn db_create_tables(State(state): State<AppState>) -> Result<StatusCode, S
         CREATE TABLE IF NOT EXISTS user (
             id         TEXT PRIMARY KEY,
             name       TEXT NOT NULL UNIQUE,
+            hash       TEXT NOT NULL,
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         );
 
@@ -217,17 +224,29 @@ async fn db_create_tables(State(state): State<AppState>) -> Result<StatusCode, S
 /// POST /api/v1/create_user
 async fn db_create_user(
     State(state): State<AppState>,
-    Json(username): Json<String>,
+    Json((username, password)): Json<(String, String)>,
 ) -> Result<Json<CreateUserResponse>, StatusCode> {
-    // Unwrap here is safe because we are not in a multithreaded environment
     let user_id = String::from(uuid::Uuid::new_v4());
+
+    // Create the password hash
+    let argon2 = Argon2::default();
+
+    let password_hash = tokio::task::spawn_blocking(move || {
+        argon2
+            .hash_password(password.as_bytes())
+            .map(|h| h.to_string())
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)
+    })
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)??;
+
     // We have to scope the connection here so we drop the mutex on `conn` before we use .await later down
     // Create a user
     let rows = {
         let conn = state.connection.lock().unwrap();
         conn.execute(
-            "INSERT INTO user (id, name) VALUES (?1, ?2) ON CONFLICT(name) DO NOTHING;",
-            (&user_id, &username),
+            "INSERT INTO user (id, name, hash) VALUES (?1, ?2, ?3) ON CONFLICT(name) DO NOTHING;",
+            (&user_id, &username, &password_hash),
         )
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
     };
@@ -634,6 +653,7 @@ fn app(conn: Connection) -> Router {
 
 pub async fn start_server() -> rusqlite::Result<()> {
     let connection = Connection::open(DATABASE_PATH)?;
+    connection.execute_batch("PRAGMA foreign_keys = ON;")?;
 
     tracing_subscriber::fmt()
         .with_env_filter(

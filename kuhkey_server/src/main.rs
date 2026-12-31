@@ -6,7 +6,7 @@ use kuhkey_core::VaultLocked;
 use reqwest::StatusCode;
 use server::{UserAccount, start_server};
 
-use crate::server::{CreateUserResponse, VaultNameIdPair};
+use crate::server::{CreateUserResponse, LoginResponse, VaultNameIdPair};
 
 const BASE_URL: &str = "http://localhost:8080/api/v1";
 
@@ -60,14 +60,40 @@ impl KuhKeyClient {
     pub async fn create_user_account(
         &self,
         user_name: impl Into<String>,
+        user_password: impl Into<String>,
     ) -> anyhow::Result<CreateUserResponse> {
         let user_name = user_name.into();
         string_has_illegal_chars(&user_name)?;
 
+        let user_password = user_password.into();
+
         let response: CreateUserResponse = self
             .client
             .post(format!("{BASE_URL}/create_user"))
-            .json(&user_name)
+            .json(&(user_name, user_password))
+            .send()
+            .await?
+            .error_for_status()?
+            .json()
+            .await?;
+
+        Ok(response)
+    }
+
+    pub async fn login(
+        &self,
+        user_name: impl Into<String>,
+        user_password: impl Into<String>,
+    ) -> anyhow::Result<LoginResponse> {
+        let user_name = user_name.into();
+        string_has_illegal_chars(&user_name)?;
+
+        let user_password = user_password.into();
+
+        let response: LoginResponse = self
+            .client
+            .post(format!("{BASE_URL}/login"))
+            .json(&(user_name, user_password))
             .send()
             .await?
             .error_for_status()?
@@ -311,10 +337,10 @@ async fn main() -> anyhow::Result<()> {
         println!("[5] To request a test account vault with the name of the vault");
         println!("[6] To request all the vaults from the test account");
         println!("[7] To delete a test account and their vaults");
-        println!("[8] To delete a vault from a test account");
         println!("[9] To change the username for a test account");
         println!("[10] To see if your auth token is still valid");
         println!("[11] To check the rate limiter");
+        println!("[12] To login");
         println!("[q] to exit");
 
         // This is only here for testing so .expect() is fine
@@ -328,7 +354,14 @@ async fn main() -> anyhow::Result<()> {
                 println!("What should the test account be named?");
                 let mut name_buffer = String::new();
                 std::io::stdin().read_line(&mut name_buffer).unwrap();
-                let response = client.create_user_account(name_buffer.trim()).await?;
+
+                println!("Enter a password:");
+                let mut password_buffer = String::new();
+                std::io::stdin().read_line(&mut password_buffer).unwrap();
+
+                let response = client
+                    .create_user_account(name_buffer.trim(), password_buffer.trim())
+                    .await?;
                 client.set_token(&response.auth_token);
             }
             "3" => {
@@ -364,13 +397,6 @@ async fn main() -> anyhow::Result<()> {
             "7" => {
                 client.delete_user().await?;
             }
-            "8" => {
-                println!("Which vault?");
-                let mut vault_buffer = String::new();
-                std::io::stdin().read_line(&mut vault_buffer).unwrap();
-
-                client.delete_vault(vault_buffer.trim()).await?;
-            }
             "9" => {
                 println!("New username");
                 let mut new_buffer = String::new();
@@ -389,20 +415,36 @@ async fn main() -> anyhow::Result<()> {
             }
             "11" => {
                 println!("Testing rate limiter on /api/v1/create_user...");
-                for i in 1..=10 {
-                    let name = format!("ratelimitTest{i}");
-                    match client.create_user_account(&name).await {
-                        Ok(_) => println!("[{i}] 200 OK - allowed"),
-                        Err(err) => {
-                            let msg = err.to_string();
-                            if msg.contains("429") {
-                                println!("[{i}] 429 Too Many Requests - RATE LIMITED!");
-                            } else {
-                                println!("[{i}] Other error: {msg}");
-                            }
-                        }
-                    }
-                }
+                // for i in 1..=10 {
+                //     let name = format!("ratelimitTest{i}");
+                //     match client.create_user_account(&name).await {
+                //         Ok(_) => println!("[{i}] 200 OK - allowed"),
+                //         Err(err) => {
+                //             let msg = err.to_string();
+                //             if msg.contains("429") {
+                //                 println!("[{i}] 429 Too Many Requests - RATE LIMITED!");
+                //             } else {
+                //                 println!("[{i}] Other error: {msg}");
+                //             }
+                //         }
+                //     }
+                // }
+            }
+            "12" => {
+                print!("login");
+                println!("What should the test account be named?");
+                let mut name_buffer = String::new();
+                std::io::stdin().read_line(&mut name_buffer).unwrap();
+
+                println!("Enter a password:");
+                let mut password_buffer = String::new();
+                std::io::stdin().read_line(&mut password_buffer).unwrap();
+
+                let response = client
+                    .login(name_buffer.trim(), password_buffer.trim())
+                    .await?;
+                client.set_token(&response.auth_token);
+                println!("New Auth token after login: {}", &response.auth_token);
             }
             "q" => break,
             _ => {
