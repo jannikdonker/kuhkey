@@ -47,6 +47,38 @@ const MAX_T_COST: u32 = 64;
 /// Refuse to run Argon2 with more than 16 lanes
 const MAX_P_COST: u32 = 16;
 
+/// Gets all vaults in a given dir (or the default data dir) as VaultHeaders
+pub fn get_vaults_sync(path: Option<&Path>) -> Result<Vec<VaultHeader>> {
+    let path = match path {
+        Some(p) => p.to_path_buf(),
+        None => data_dir()
+            .context("could not find data directory")?
+            .join(APP_ID),
+    };
+
+    let mut vaults = Vec::new();
+    // no dir yet (e.g. fresh install) just means no vaults
+    if !path.exists() {
+        return Ok(vaults);
+    }
+
+    for entry in std::fs::read_dir(&path)? {
+        let entry_path = entry?.path();
+        if entry_path.extension().is_some_and(|e| e == "barn") && entry_path.is_file() {
+            vaults.push(VaultHeader::read_from_disk(&entry_path)?);
+        }
+    }
+
+    Ok(vaults)
+}
+
+/// Gets all vaults in a given dir (or the default data dir) as VaultHeaders async
+#[cfg(not(target_arch = "wasm32"))]
+pub async fn get_vaults_async(path: Option<&Path>) -> Result<Vec<VaultHeader>> {
+    let path = path.map(Path::to_path_buf);
+    tokio::task::spawn_blocking(move || get_vaults_sync(path.as_deref())).await?
+}
+
 /// A single credential entry stored in a vault, zeroized on drop.
 #[derive(Clone, PartialEq, Zeroize, ZeroizeOnDrop)]
 pub struct Entry {

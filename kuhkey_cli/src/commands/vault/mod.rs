@@ -3,7 +3,7 @@ pub mod list;
 pub mod lock;
 pub mod unlock;
 
-use std::{env, fs};
+use std::env;
 
 use anyhow::{Context, Result};
 use clap::{Args, Subcommand};
@@ -44,26 +44,6 @@ impl VaultArgs {
             VaultCommands::Lock(args) => args.run(),
         }
     }
-}
-
-/// Reads all vaults from the data directory.
-pub fn load_vaults() -> Result<Vec<VaultLocked>> {
-    let data_dir = dirs::data_dir().context("Could not find data directory")?;
-    let vaults_dir = data_dir.join(APP_ID);
-
-    let mut vaults = Vec::new();
-    if !vaults_dir.exists() {
-        return Ok(vaults);
-    }
-
-    for entry in fs::read_dir(&vaults_dir)? {
-        let path = entry?.path();
-        if path.is_file() && path.extension().is_some_and(|ext| ext == "barn") {
-            vaults.push(VaultLocked::read_from_disk(&path)?);
-        }
-    }
-
-    Ok(vaults)
 }
 
 /// Loads the active CLI session (vault ID and derived key).
