@@ -56,7 +56,7 @@ test("create vault form checks the name and the passwords", async ({ app: page, 
     await expect(page.getByText("Welcome back")).toBeVisible();
     await page.getByRole("button", { name: "Select vault" }).click();
     await expect(page.getByRole("button", { name: "Create new vault" })).toBeVisible();
-    await expect(page.getByRole("button", { name: vault, exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: vault })).toHaveCount(0);
   });
 });
 

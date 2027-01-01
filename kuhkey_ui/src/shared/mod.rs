@@ -47,4 +47,4 @@ pub use select::{Select, SelectOption};
 pub use settings_icon::SettingsIcon;
 pub use spinner_icon::SpinnerIcon;
 pub use trash_icon::TrashIcon;
-pub use vault_select::VaultSelect;
+pub use vault_select::{VaultOption, VaultSelect};

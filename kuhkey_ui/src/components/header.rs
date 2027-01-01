@@ -1,6 +1,6 @@
 use super::login::load_vaults;
 use crate::images::{LOGO, WORDMARK};
-use crate::shared::{GeneratorIcon, IconButton, LockIcon, SelectOption, SettingsIcon, VaultSelect};
+use crate::shared::{GeneratorIcon, IconButton, LockIcon, SettingsIcon, VaultOption, VaultSelect};
 use dioxus::prelude::*;
 
 // top bar when a vault is unlocked
@@ -8,6 +8,7 @@ use dioxus::prelude::*;
 pub fn Header(
     vault: String,
     vault_id: String,
+    entries: u32,
     on_switch_vault: EventHandler<String>,
     on_create_vault: EventHandler<()>,
     on_settings: EventHandler<()>,
@@ -18,9 +19,14 @@ pub fn Header(
     let vaults = match &*vaults_resource.read() {
         Some(Ok(loaded)) => loaded
             .iter()
-            .map(|v| SelectOption {
+            .map(|v| VaultOption {
                 label: v.get_name().to_string(),
                 value: v.get_id().to_string(),
+                entries: if v.get_id().to_string() == vault_id {
+                    entries
+                } else {
+                    v.get_header().get_entries_count()
+                },
             })
             .collect(),
         _ => Vec::new(),

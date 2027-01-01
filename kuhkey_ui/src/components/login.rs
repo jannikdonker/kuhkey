@@ -1,6 +1,6 @@
 use std::ffi::OsStr;
 
-use crate::shared::{SelectOption, SpinnerIcon, VaultSelect};
+use crate::shared::{SpinnerIcon, VaultOption, VaultSelect};
 use dioxus::prelude::*;
 use kuhkey_core::{APP_ID, VaultLocked, VaultUnlocked};
 
@@ -141,7 +141,7 @@ pub fn Login(
         }
     });
 
-    let mut vaults: Vec<SelectOption> = Vec::new();
+    let mut vaults: Vec<VaultOption> = Vec::new();
     let mut select_placeholder = "Select vault";
 
     match &*vaults_resource.read() {
@@ -152,9 +152,10 @@ pub fn Login(
             select_placeholder = "Error loading vaults";
         }
         Some(Ok(loaded_vaults)) => {
-            vaults.extend(loaded_vaults.iter().map(|v| SelectOption {
+            vaults.extend(loaded_vaults.iter().map(|v| VaultOption {
                 label: v.get_name().to_string(),
                 value: v.get_id().to_string(),
+                entries: v.get_header().get_entries_count(),
             }));
         }
     }

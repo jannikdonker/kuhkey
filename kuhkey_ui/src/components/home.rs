@@ -160,6 +160,7 @@ pub fn Home(
 
                 vault: vault_name,
                 vault_id: &vault_id,
+                entries: vault.get_header().get_entries_count(),
                 on_switch_vault,
                 on_create_vault,
                 on_settings: move |_| show_settings.set(true),
