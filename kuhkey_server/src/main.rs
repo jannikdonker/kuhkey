@@ -415,20 +415,20 @@ async fn main() -> anyhow::Result<()> {
             }
             "11" => {
                 println!("Testing rate limiter on /api/v1/create_user...");
-                // for i in 1..=10 {
-                //     let name = format!("ratelimitTest{i}");
-                //     match client.create_user_account(&name).await {
-                //         Ok(_) => println!("[{i}] 200 OK - allowed"),
-                //         Err(err) => {
-                //             let msg = err.to_string();
-                //             if msg.contains("429") {
-                //                 println!("[{i}] 429 Too Many Requests - RATE LIMITED!");
-                //             } else {
-                //                 println!("[{i}] Other error: {msg}");
-                //             }
-                //         }
-                //     }
-                // }
+                for i in 1..=10 {
+                    let name = format!("ratelimitTest{i}");
+                    match client.create_user_account(&name, "test").await {
+                        Ok(_) => println!("[{i}] 200 OK - allowed"),
+                        Err(err) => {
+                            let msg = err.to_string();
+                            if msg.contains("429") {
+                                println!("[{i}] 429 Too Many Requests - RATE LIMITED!");
+                            } else {
+                                println!("[{i}] Other error: {msg}");
+                            }
+                        }
+                    }
+                }
             }
             "12" => {
                 print!("login");

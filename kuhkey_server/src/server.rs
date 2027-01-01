@@ -1,4 +1,4 @@
-use argon2::{Argon2, PasswordHasher};
+use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
 use axum::{
     Json, Router,
     extract::{ConnectInfo, FromRef, FromRequestParts, Request, State},
@@ -262,6 +262,7 @@ async fn db_create_user(
     let hashed_token = raw_auth_token.hash();
 
     // TODO: When this fails, we don't clean up the already added user in DB
+    // TODO: Make this an atomic transaction
     {
         let conn = state.connection.lock().unwrap();
         // Tokens expire 7 days from point of creation
@@ -290,6 +291,78 @@ async fn db_create_user(
             Err(StatusCode::INTERNAL_SERVER_ERROR)
         }
     }
+}
+
+async fn db_login(
+    State(state): State<AppState>,
+    Json((username, userpassword)): Json<(String, String)>,
+) -> Result<Json<LoginResponse>, StatusCode> {
+    // fetch user_id and stored PHC hash by username
+    let (user_id, stored_hash) = {
+        let conn = state.connection.lock().unwrap();
+        let mut statement = conn
+            .prepare("SELECT id, hash FROM user WHERE name = ?1")
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+        statement
+            .query_row([&username], |row| {
+                let user_id: String = row.get(0)?;
+                let hash: String = row.get(1)?;
+                Ok((user_id, hash))
+            })
+            .map_err(|err| match err {
+                rusqlite::Error::QueryReturnedNoRows => StatusCode::UNAUTHORIZED,
+                _ => StatusCode::INTERNAL_SERVER_ERROR,
+            })?
+    };
+
+    // verify password against the stored PHC string
+    let is_valid = tokio::task::spawn_blocking(move || {
+        let parsed_hash =
+            PasswordHash::new(&stored_hash).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+        let result = Argon2::default().verify_password(userpassword.as_bytes(), &parsed_hash);
+
+        match result {
+            Ok(_) => Ok::<bool, StatusCode>(true),
+            Err(_) => Ok(false),
+        }
+    })
+    .await
+    .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)??;
+
+    if !is_valid {
+        return Err(StatusCode::UNAUTHORIZED);
+    }
+
+    // generate new session token
+    let session_id = uuid::Uuid::new_v4().to_string();
+    let raw_auth_token =
+        RawBearerToken::generate().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let hashed_token = raw_auth_token.hash();
+
+    // replace session atomically
+    {
+        let mut conn = state.connection.lock().unwrap();
+        let tx = conn
+            .transaction()
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+        tx.execute("DELETE FROM user_session WHERE user_id = ?1", (&user_id,))
+            .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+        tx.execute(
+            "INSERT INTO user_session (id, user_id, token_hash, expires_at) VALUES (?1, ?2, ?3, datetime('now', '+7 days'));",
+            (&session_id, &user_id, &hashed_token),
+        )
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+
+        tx.commit().map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    }
+
+    Ok(Json(LoginResponse {
+        auth_token: raw_auth_token.get_token().to_string(),
+    }))
 }
 
 /// GET /api/v1/is_auth_token_valid
@@ -617,6 +690,11 @@ fn app(conn: Connection) -> Router {
         .route(
             "/api/v1/create_user",
             axum::routing::post(db_create_user)
+                .layer(middleware::from_fn_with_state(state.clone(), rate_limiter)),
+        )
+        .route(
+            "/api/v1/login",
+            axum::routing::post(db_login)
                 .layer(middleware::from_fn_with_state(state.clone(), rate_limiter)),
         )
         .route(
