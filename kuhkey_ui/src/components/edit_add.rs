@@ -1,11 +1,17 @@
 use super::generator_settings::{GeneratorSettings, SettingsKind};
-use crate::shared::{Button, TrashIcon};
+use crate::shared::{BackIcon, FieldLable, GeneratorIcon, IconButton, SettingsIcon, TrashIcon};
 use dioxus::prelude::*;
 use kuhkey_core::Entry;
 use kuhkey_core::generator::{
     PassphraseOptions, PasswordOptions, UsernameOptions, generate_passphrase, generate_password,
     generate_username,
 };
+
+const FIELD: &str = "flex flex-col gap-1.5";
+const INPUT: &str = "h-12 w-full px-3 rounded-xl border border-neutral-500 bg-brand-white text-sm outline-none focus:border-brand-udder-pink-hover";
+const INPUT_WRAP: &str = "flex h-12 items-center gap-0.5 pl-3 pr-1 rounded-xl border border-neutral-500 bg-brand-white focus-within:border-brand-udder-pink-hover";
+const INNER_INPUT: &str = "flex-1 min-w-0 bg-transparent text-sm outline-none";
+const ERROR: &str = "text-xs text-error";
 
 #[component]
 pub fn EditAdd(
@@ -34,7 +40,6 @@ pub fn EditAdd(
     };
 
     let mut settings = use_signal(|| None::<SettingsKind>);
-    let input_class = "w-full px-3 py-2 bg-transparent border border-line rounded outline-none focus:border-brand-udder-pink-hover";
 
     if let Some(kind) = settings() {
         return rsx! {
@@ -49,93 +54,132 @@ pub fn EditAdd(
         };
     }
 
-    //TODO: design
+    let title = if can_delete {
+        format!("Edit {}", entry.get_name())
+    } else {
+        "New entry".to_string()
+    };
+    let save_label = if can_delete {
+        "Save changes"
+    } else {
+        "Save entry"
+    };
+
     rsx! {
-      div { class: "min-h-screen p-4 flex flex-col gap-3 bg-page text-fg",
-            div { class: "flex flex-col gap-3 w-full px-3 py-2 border border-line rounded outline-none focus:border-brand-udder-pink-hover",
-                input {
-                    class: input_class,
-                    placeholder: "Name",
-                    value: "{name}",
-                    oninput: move |e| {
-                        name.set(e.value());
-                        name_error.set(None);
-                    },
+        div { class: "light-only min-h-screen flex flex-col gap-3 px-4 pb-4 bg-neutral-100 text-brand-ink",
+            div { class: "flex h-14 shrink-0 items-center gap-2",
+                IconButton { title: "Back", onclick: move |_| on_cancel.call(()), BackIcon {} }
+                h1 { class: "text-xl font-bold truncate", "{title}" }
+            }
+
+            div { class: "grid grid-cols-2 gap-3",
+                div { class: FIELD,
+                    FieldLable { text: "Name" }
+                    input {
+                        class: INPUT,
+                        value: "{name}",
+                        oninput: move |e| {
+                            name.set(e.value());
+                            name_error.set(None);
+                        },
+                    }
+                    if let Some(msg) = name_error() {
+                        p { class: ERROR, "{msg}" }
+                    }
                 }
-                if let Some(msg) = name_error() {
-                    p { class: "mt-1 text-sm text-error", "{msg}" }
+                div { class: FIELD,
+                    FieldLable { text: "Website" }
+                    input { class: INPUT, value: "{url}", oninput: move |e| url.set(e.value()) }
                 }
-                input { class: input_class, placeholder: "URL", value: "{url}", oninput: move |e| url.set(e.value()) }
-                div { class: "relative",
-                    input { class: "{input_class} pr-48", placeholder: "Username", value: "{username}", oninput: move |e| username.set(e.value()) }
-                    div { class: "absolute right-2 top-1/2 -translate-y-1/2 flex gap-3",
-                        button {
-                            class: "px-2 py-1 text-sm border border-line rounded bg-page hover:border-brand-udder-pink-hover cursor-pointer",
-                            onclick: move |_| {
-                                match generate_username(&username_options()) {
-                                    Ok(u) => { username.set(u); username_error.set(None); }
-                                    Err(e) => username_error.set(Some(e.to_string())),
-                                }
-                            },
-                            "Generate"
-                        }
-                        button {
-                            class: "px-2 py-1 text-sm border border-line rounded bg-page hover:border-brand-udder-pink-hover cursor-pointer",
-                            onclick: move |_| {
-                                settings.set(Some(SettingsKind::Username))
-                            },
-                            "Settings"
-                        }
+            }
+
+            div { class: FIELD,
+                FieldLable { text: "Username" }
+                div { class: INPUT_WRAP,
+                    input { class: INNER_INPUT, value: "{username}", oninput: move |e| username.set(e.value()) }
+                    IconButton {
+                        title: "Generate username",
+                        onclick: move |_| {
+                            match generate_username(&username_options()) {
+                                Ok(u) => { username.set(u); username_error.set(None); }
+                                Err(e) => username_error.set(Some(e.to_string())),
+                            }
+                        },
+                        GeneratorIcon {}
+                    }
+                    IconButton {
+                        title: "Username settings",
+                        onclick: move |_| settings.set(Some(SettingsKind::Username)),
+                        SettingsIcon {}
                     }
                 }
                 if let Some(msg) = username_error() {
-                        p { class: "mt-1 text-sm text-error", "{msg}" }
+                    p { class: ERROR, "{msg}" }
                 }
-                div { class: "relative",
-                    input { class: "{input_class} pr-48", placeholder: "Password", value: "{password}", oninput: move |e| password.set(e.value()) }
-                    div { class: "absolute right-2 top-1/2 -translate-y-1/2 flex gap-3",
-                        button {
-                            class: "px-2 py-1 text-sm border border-line rounded bg-page hover:border-brand-udder-pink-hover cursor-pointer",
-                            onclick: move |_| {
-                                match mode() {
-                                    SettingsKind::Passphrase => match generate_passphrase(&passphrase_options()) {
-                                        Ok(p) => { password.set(p); passphrase_error.set(None); }
-                                        Err(e) => passphrase_error.set(Some(e.to_string())),
-                                    },
-                                    _ => match generate_password(&password_options()) {
-                                        Ok(p) => { password.set(p); password_error.set(None); }
-                                        Err(e) => password_error.set(Some(e.to_string())),
-                                    },
-                                }
-                            },
-                            "Generate"
-                        }
-                        button {
-                            class: "px-2 py-1 text-sm border border-line rounded bg-page hover:border-brand-udder-pink-hover cursor-pointer",
-                            onclick: move |_| {
-                                settings.set(Some(mode()))
-                            },
-                            "Settings"
-                        }
+            }
+
+            //TODO: Password strength
+            div { class: FIELD,
+                FieldLable { text: "Password" }
+                div { class: INPUT_WRAP,
+                    input { class: "{INNER_INPUT} font-mono", value: "{password}", oninput: move |e| password.set(e.value()) }
+                    IconButton {
+                        title: "Generate password",
+                        onclick: move |_| {
+                            match mode() {
+                                SettingsKind::Passphrase => match generate_passphrase(&passphrase_options()) {
+                                    Ok(p) => { password.set(p); passphrase_error.set(None); }
+                                    Err(e) => passphrase_error.set(Some(e.to_string())),
+                                },
+                                _ => match generate_password(&password_options()) {
+                                    Ok(p) => { password.set(p); password_error.set(None); }
+                                    Err(e) => password_error.set(Some(e.to_string())),
+                                },
+                            }
+                        },
+                        GeneratorIcon {}
+                    }
+                    IconButton {
+                        title: "Password settings",
+                        onclick: move |_| settings.set(Some(mode())),
+                        SettingsIcon {}
                     }
                 }
                 if let Some(msg) = mode_error {
-                    p { class: "mt-1 text-sm text-error", "{msg}" }
+                    p { class: ERROR, "{msg}" }
                 }
-                textarea { class: "resize-y min-h-24 px-3 py-2 bg-transparent border border-line rounded outline-none focus:border-brand-udder-pink-hover", placeholder: "Notes", value: "{notes}", oninput: move |e| notes.set(e.value()) }
             }
 
-            div { class: "flex items-center gap-3",
+            div { class: FIELD,
+                FieldLable { text: "Notes" }
+                textarea {
+                    class: "{INPUT} h-auto min-h-20 py-2 resize-y",
+                    placeholder: "Optional",
+                    value: "{notes}",
+                    oninput: move |e| notes.set(e.value()),
+                }
+            }
+
+            div { class: "flex items-center gap-2 pt-3",
                 if can_delete {
                     button {
-                        class: "mr-auto flex h-[38px] items-center justify-center gap-1.5 px-3.5 rounded-xl text-[13px] font-semibold text-danger hover:bg-danger/12 cursor-pointer",
+                        class: "flex h-[38px] items-center justify-center gap-1.5 px-3.5 rounded-xl text-[13px] font-semibold text-danger hover:bg-danger/12 cursor-pointer",
                         r#type: "button",
                         onclick: move |_| on_delete.call(()),
                         TrashIcon {}
                         "Delete"
                     }
                 }
-                Button {
+                div { class: "flex-1" }
+                button {
+                    class: "flex h-[38px] items-center justify-center px-3.5 rounded-xl border border-neutral-500 bg-brand-white hover:bg-neutral-100 text-[13px] font-semibold cursor-pointer",
+                    r#type: "button",
+                    onclick: move |_| on_cancel.call(()),
+                    "Cancel"
+                }
+                button {
+                    class: "flex h-[38px] items-center justify-center px-3.5 rounded-xl bg-brand-udder-pink hover:bg-brand-udder-pink-hover text-[13px] font-semibold cursor-pointer",
+                    r#type: "button",
                     onclick: move |_| {
                         let mut updated = entry.clone();
                         if let Err(e) = updated.set_name(&name.read()) {
@@ -148,13 +192,7 @@ pub fn EditAdd(
                         updated.set_notes(&notes.read());
                         on_save.call(updated);
                     },
-                    "Save"
-                }
-                Button {
-                    onclick: move |_| {
-                        on_cancel.call(());
-                    },
-                    "Cancel"
+                    "{save_label}"
                 }
             }
         }

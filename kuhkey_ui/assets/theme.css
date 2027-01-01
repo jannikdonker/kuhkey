@@ -120,7 +120,39 @@ input[type="password"]::-ms-clear {
 /* stop the whole app from sliding out of the window */
 @layer base {
   html {
-    overflow-x: hidden;          /* no sideways scrolling of the page */
-    overscroll-behavior: none;   /* no bounce/carry-over at the edges */
+    overflow-x: hidden; /* no sideways scrolling of the page */
+    overscroll-behavior: none; /* no bounce/carry-over at the edges */
   }
+}
+
+/* slider */
+input[type="range"].range-slider {
+  appearance: none;
+  height: 6px;
+  border-radius: 9999px;
+  cursor: pointer;
+  background: linear-gradient(
+    to right,
+    var(--color-brand-udder-pink-hover) var(--fill, 0%),
+    var(--color-neutral-300) var(--fill, 0%)
+  );
+}
+input[type="range"].range-slider::-webkit-slider-thumb {
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: #fff;
+  border: 2px solid var(--color-brand-udder-pink-hover);
+}
+
+/* number-field */
+input[type="number"].no-spin::-webkit-inner-spin-button,
+input[type="number"].no-spin::-webkit-outer-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+input[type="number"].no-spin {
+  -moz-appearance: textfield;
+  appearance: textfield;
 }
