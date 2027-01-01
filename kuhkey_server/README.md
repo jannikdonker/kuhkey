@@ -40,6 +40,14 @@ sync(username: String, vault: LockedVault) -> Result<LockedVault>;
 
 # Authentication
 
+### User Account
+
+A user account holds a unique name and an `Argon2id` hash of the password (including its unique random salt and parameters). The plaintext password is never stored in the database.
+
+### Login
+
+The login endpoint looks up the account by name and verifies the submitted password against the stored `Argon2id` hash. If the credentials are valid, it revokes the user's previous session token and issues a new auth token in a single atomic transaction—so only one active session exists per user at a time. If the name is not found or the password does not match, it returns `401 Unauthorized`.
+
 ## Tokens
 
 When an account is created, and on every subsequent login, the server generates a random 32-byte token. The server stores only a hash of the token and sends the raw token to the client, which stores it locally.
