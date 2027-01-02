@@ -90,7 +90,7 @@ pub fn Home(
     let vault_id = vault.get_id().to_string();
 
     let query = search().to_lowercase();
-    let filtered: Vec<(usize, &Entry)> = vault_entries
+    let mut filtered: Vec<(usize, &Entry)> = vault_entries
         .iter()
         .enumerate()
         .filter(|(_, e)| {
@@ -100,6 +100,8 @@ pub fn Home(
                 || e.get_username().to_lowercase().contains(&query)
         })
         .collect();
+
+    filtered.sort_by_key(|(_, entry)| entry.get_name().to_lowercase());
 
     let current = selected().and_then(|i| vault_entries.get(i));
 
